@@ -141,36 +141,72 @@ private fun pageTitle(key: String?) = when (key) {
     else -> if (key.startsWith("mat_")) MAT_ELEMENTS.firstOrNull { it.first == key.removePrefix("mat_") }?.second ?: "Stile" else "Impostazioni"
 }
 
-/** true = elenco delle impostazioni in stile Motorola (card raggruppate, icone tonde colorate, ricerca a pillola). */
+/** true = elenco delle impostazioni in uno degli stili «a card» (Motorola, iOS, One UI). */
 private val LocalMoto = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Quale stile a card: "moto", "ios" o "oneui". */
+private val LocalSetStyle = androidx.compose.runtime.staticCompositionLocalOf { "moto" }
 
 private fun motoDark(cs: androidx.compose.material3.ColorScheme) = cs.surface.luminance() < 0.5f
 
-/** Sfondo dell'elenco: nero in scuro, bianco in chiaro. */
-private fun motoBg(cs: androidx.compose.material3.ColorScheme) = if (motoDark(cs)) Color.Black else Color.White
+/** Sfondo dell'elenco: Motorola nero o bianco, iOS e One UI un grigio chiarissimo in chiaro. */
+private fun motoBg(cs: androidx.compose.material3.ColorScheme, style: String = "moto") =
+    if (motoDark(cs)) Color.Black else when (style) {
+        "ios" -> Color(0xFFF2F2F7)
+        "oneui" -> Color(0xFFF2F2F2)
+        else -> Color.White
+    }
 
-/** Card dei gruppi: appena velata del colore del tema (bluastra in scuro, grigio caldo in chiaro). */
-private fun motoCard(cs: androidx.compose.material3.ColorScheme) =
-    if (motoDark(cs)) androidx.compose.ui.graphics.lerp(Color(0xFF1C1F2C), cs.primary, 0.06f)
+/** Card dei gruppi: Motorola velata del colore del tema, iOS e One UI neutre (bianche in chiaro, grafite in scuro). */
+private fun motoCard(cs: androidx.compose.material3.ColorScheme, style: String = "moto") = when (style) {
+    "ios" -> if (motoDark(cs)) Color(0xFF1C1C1E) else Color.White
+    "oneui" -> if (motoDark(cs)) Color(0xFF1F1F1F) else Color.White
+    else -> if (motoDark(cs)) androidx.compose.ui.graphics.lerp(Color(0xFF1C1F2C), cs.primary, 0.06f)
     else androidx.compose.ui.graphics.lerp(Color(0xFFF3F2F1), cs.primary, 0.03f)
-
-/** Icona tonda della voce: colore per argomento (cerchio chiaro e simbolo scuro, uguali in chiaro e scuro). */
-private fun motoTone(key: String): Pair<Color, Color> = when (key) {
-    "theme", "wallpaper", "iconstyle", "material" -> Color(0xFFFFB878) to Color(0xFF4A2300)   // arancione: aspetto
-    "icons", "log" -> Color(0xFFFFB3B0) to Color(0xFF5C0F12)                                   // rosso: notifiche, errori
-    "widgets", "search" -> Color(0xFF8FD694) to Color(0xFF0A3A12)                              // verde
-    "minus", "anim" -> Color(0xFFF2A9F2) to Color(0xFF4A0F4A)                                  // rosa
-    "info" -> Color(0xFFC4C7D0) to Color(0xFF2B2F38)                                           // grigio
-    else -> Color(0xFFA9C7FF) to Color(0xFF0B2E66)                                             // azzurro
 }
 
-/** Gruppo Motorola: una card dagli angoli molto arrotondati, le voci separate da un filo del colore dello sfondo. */
+/** Angoli esterni del gruppo e filo tra le voci, per stile. */
+private fun motoCorner(style: String) = when (style) { "ios" -> 12.dp; "oneui" -> 26.dp; else -> 28.dp }
+private fun motoGap(style: String) = if (style == "ios") 1.dp else 2.dp
+
+/** Colore per argomento: "blu", "arancio", "rosso", "verde", "rosa" o "grigio". */
+private fun motoHue(key: String) = when (key) {
+    "theme", "wallpaper", "iconstyle", "material" -> "arancio"
+    "icons", "log" -> "rosso"
+    "widgets", "search" -> "verde"
+    "minus", "anim" -> "rosa"
+    "info" -> "grigio"
+    else -> "blu"
+}
+
+/** Icona della voce: (fondo, simbolo). Motorola cerchio chiaro con simbolo scuro, iOS quadrato pieno con simbolo bianco, One UI cerchio velato con simbolo colorato. */
+private fun motoTone(key: String, style: String = "moto"): Pair<Color, Color> {
+    val h = motoHue(key)
+    return when (style) {
+        "ios" -> Color(when (h) { "arancio" -> 0xFFFF9500; "rosso" -> 0xFFFF3B30; "verde" -> 0xFF34C759; "rosa" -> 0xFFAF52DE; "grigio" -> 0xFF8E8E93; else -> 0xFF007AFF }) to Color.White
+        "oneui" -> {
+            val c = Color(when (h) { "arancio" -> 0xFFFF8A1F; "rosso" -> 0xFFFF4D4D; "verde" -> 0xFF2DB24C; "rosa" -> 0xFFA450E8; "grigio" -> 0xFF8A8F98; else -> 0xFF3E91FF })
+            c.copy(alpha = 0.18f) to c
+        }
+        else -> when (h) {
+            "arancio" -> Color(0xFFFFB878) to Color(0xFF4A2300)
+            "rosso" -> Color(0xFFFFB3B0) to Color(0xFF5C0F12)
+            "verde" -> Color(0xFF8FD694) to Color(0xFF0A3A12)
+            "rosa" -> Color(0xFFF2A9F2) to Color(0xFF4A0F4A)
+            "grigio" -> Color(0xFFC4C7D0) to Color(0xFF2B2F38)
+            else -> Color(0xFFA9C7FF) to Color(0xFF0B2E66)
+        }
+    }
+}
+
+/** Gruppo a card: angoli esterni arrotondati, le voci separate da un filo del colore dello sfondo. */
 @Composable
 private fun MotoGroup(content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val st = LocalSetStyle.current
     Column(
-        Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(28.dp)).background(motoBg(cs)),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(motoCorner(st))).background(motoBg(cs, st)),
+        verticalArrangement = Arrangement.spacedBy(motoGap(st))
     ) { content() }
 }
 
@@ -246,16 +282,16 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
     // stile Motorola (solo tema Personale con l'opzione attiva; Fluent e Sensation hanno già il loro): sfondo nero o bianco sull'elenco principale
     // «Stile delle impostazioni» (solo nel tema Personale): le impostazioni possono avere la grafica di Motorola, Fluent o Sensation anche con un altro tema per la Home
     val sel = if (vm.settings.launcherTheme == "custom") vm.settings.settingsStyle else "default"
-    val moto = sel == "moto" && !LocalSense.current && !LocalFluent.current
+    val moto = sel in setOf("moto", "ios", "oneui") && !LocalSense.current && !LocalFluent.current
     val fluentOn = LocalFluent.current || sel == "fluent"
     val senseOn = LocalSense.current || sel == "sense"
     val topBg by androidx.compose.animation.animateColorAsState(
-        if (moto) motoBg(cs) else cs.surface, label = "motoBg"
+        if (moto) motoBg(cs, sel) else cs.surface, label = "motoBg"
     )
     // Motorola su tutte le pagine: righe e gruppi della libreria usano "surfaceContainer" come fondo, i fili tra le righe lo sfondo
     val motoScheme = when {
         moto -> cs.copy(
-            surface = motoBg(cs), background = motoBg(cs), surfaceContainer = motoCard(cs), surfaceContainerLow = motoCard(cs)
+            surface = motoBg(cs, sel), background = motoBg(cs, sel), surfaceContainer = motoCard(cs, sel), surfaceContainerLow = motoCard(cs, sel)
         )
         sel == "sense" && !LocalSense.current && !LocalFluent.current -> guardScheme(senseScheme(cs, greenAccent = false))
         sel == "fluent" && !LocalSense.current && !LocalFluent.current -> guardScheme(fluentScheme(cs))
@@ -268,7 +304,7 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
     }
     // l'elenco principale (e le pagine da cui si entra in un sottomenu) ricordano dov'eri: tornando indietro non ripartono dall'inizio
     val keptScroll = remember { HashMap<String?, androidx.compose.foundation.ScrollState>() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight, LocalMoto provides moto, LocalFluent provides fluentOn, LocalSense provides senseOn) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight, LocalMoto provides moto, LocalSetStyle provides sel, LocalFluent provides fluentOn, LocalSense provides senseOn) {
     MaterialTheme(colorScheme = motoScheme, typography = MaterialTheme.typography, shapes = motoShapes) {
     Scaffold(
         containerColor = topBg,
@@ -369,28 +405,29 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
     // ricerca tra tutte le voci delle impostazioni (si può nascondere in Informazioni → Impostazioni)
     androidx.compose.runtime.LaunchedEffect(s.settingsSearch) { if (!s.settingsSearch) vm.settingsQuery = "" }
     val moto = LocalMoto.current
-    val card = motoCard(cs)
+    val style = LocalSetStyle.current
+    val card = motoCard(cs, style)
     if (s.settingsSearch) androidx.compose.material3.TextField(
         value = vm.settingsQuery,
         onValueChange = { vm.settingsQuery = it },
         singleLine = true,
-        placeholder = { Text(if (moto) "Cerca nelle impostazioni" else "Cerca: griglia, sfondo, icone, dock\u2026") },
+        placeholder = { Text(if (moto) (if (style == "ios") "Cerca" else "Cerca nelle impostazioni") else "Cerca: griglia, sfondo, icone, dock\u2026") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
             if (vm.settingsQuery.isNotEmpty()) IconButton(onClick = { vm.settingsQuery = "" }) {
                 Icon(Icons.Default.Close, contentDescription = "Cancella")
             }
         },
-        shape = RoundedCornerShape(if (LocalSense.current) 6.dp else if (LocalFluent.current) 8.dp else 28.dp),
+        shape = RoundedCornerShape(if (moto && style == "ios") 12.dp else if (LocalSense.current) 6.dp else if (LocalFluent.current) 8.dp else 28.dp),
         colors = androidx.compose.material3.TextFieldDefaults.colors(
-            focusedContainerColor = if (moto) Color.Transparent else cs.surfaceContainerHigh,
-            unfocusedContainerColor = if (moto) Color.Transparent else cs.surfaceContainerHigh,
+            focusedContainerColor = if (moto && style == "moto") Color.Transparent else if (moto) card else cs.surfaceContainerHigh,
+            unfocusedContainerColor = if (moto && style == "moto") Color.Transparent else if (moto) card else cs.surfaceContainerHigh,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
-        // Motorola: pillola con il solo bordo, senza fondo
+        // Motorola: pillola con il solo bordo; iOS e One UI: campo pieno del colore delle card
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).let {
-            if (moto) it.border(1.dp, cs.onSurface, RoundedCornerShape(28.dp)) else it
+            if (moto && style == "moto") it.border(1.dp, cs.onSurface, RoundedCornerShape(28.dp)) else it
         }
     )
     val q = vm.settingsQuery.trim()
@@ -480,13 +517,18 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
                         }
                     },
                     // Motorola: solo il titolo (il riassunto resta solo per l'aggiornamento disponibile)
-                    supportingContent = if (moto && !(c.key == "info" && vm.updateInfo != null)) null else ({ Text(c.summary) }),
+                    // One UI tiene i riassunti sotto i titoli come Samsung
+                    supportingContent = if (moto && style != "oneui" && !(c.key == "info" && vm.updateInfo != null)) null else ({ Text(c.summary) }),
                     leadingContent = {
-                        val tone = if (moto) motoTone(c.key) else null
+                        val tone = if (moto) motoTone(c.key, style) else null
+                        // iOS: quadrato arrotondato più piccolo; gli altri: cerchio
+                        val ios = moto && style == "ios"
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(tone?.first ?: cs.primaryContainer),
+                            Modifier.size(if (ios) 32.dp else if (moto && style == "oneui") 40.dp else 44.dp)
+                                .clip(if (ios) RoundedCornerShape(8.dp) else CircleShape)
+                                .background(tone?.first ?: cs.primaryContainer),
                             contentAlignment = Alignment.Center
-                        ) { Icon(c.icon, contentDescription = null, tint = tone?.second ?: cs.onPrimaryContainer) }
+                        ) { Icon(c.icon, contentDescription = null, modifier = Modifier.size(if (ios) 20.dp else 24.dp), tint = tone?.second ?: cs.onPrimaryContainer) }
                     },
                     trailingContent = {
                         // come Android 16: freccia per il sottomenu, separatore e interruttore principale
@@ -501,7 +543,7 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
                         }
                     },
                     colors = if (moto) androidx.compose.material3.ListItemDefaults.colors(containerColor = card) else prefColors(),
-                    modifier = (if (moto) Modifier.heightIn(min = 68.dp) else Modifier).clickable { vm.settingsPage = c.key }
+                    modifier = (if (moto) Modifier.heightIn(min = if (style == "ios") 52.dp else if (style == "oneui") 72.dp else 68.dp) else Modifier).clickable { vm.settingsPage = c.key }
                 )
             }
         }
@@ -1779,7 +1821,7 @@ private fun PageMine(vm: LauncherViewModel, host: Host) {
         ChoiceRow("Stile degli interruttori", SWITCH_STYLES, s.switchStyle, preview = { SwitchStylePreview(it) }) { vm.setSetting("switchStyle", it) }
         ChoiceRow(
             "Stile delle impostazioni",
-            listOf("default" to "Predefinito", "moto" to "Motorola (card, icone colorate)", "fluent" to "Fluent (Windows 11)", "sense" to "Sensation (HTC Sense)"),
+            listOf("default" to "Predefinito", "moto" to "Motorola (card, icone colorate)", "ios" to "iOS (elenco raggruppato)", "oneui" to "One UI (Samsung)", "fluent" to "Fluent (Windows 11)", "sense" to "Sensation (HTC Sense)"),
             s.settingsStyle
         ) { vm.setSetting("settingsStyle", it) }
     }
