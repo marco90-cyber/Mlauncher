@@ -151,7 +151,7 @@ private fun motoBg(cs: androidx.compose.material3.ColorScheme) = if (motoDark(cs
 
 /** Card dei gruppi: appena velata del colore del tema (bluastra in scuro, grigio caldo in chiaro). */
 private fun motoCard(cs: androidx.compose.material3.ColorScheme) =
-    if (motoDark(cs)) androidx.compose.ui.graphics.lerp(Color.Black, cs.primary, 0.16f)
+    if (motoDark(cs)) androidx.compose.ui.graphics.lerp(Color(0xFF1C1F2C), cs.primary, 0.06f)
     else androidx.compose.ui.graphics.lerp(Color(0xFFF3F2F1), cs.primary, 0.03f)
 
 /** Icona tonda della voce: colore per argomento (cerchio chiaro e simbolo scuro, uguali in chiaro e scuro). */
