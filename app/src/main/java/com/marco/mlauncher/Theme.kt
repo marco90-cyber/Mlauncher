@@ -83,7 +83,7 @@ private fun typographyWith(family: androidx.compose.ui.text.font.FontFamily?): T
 }
 
 /** Angoli piccoli di Windows 11: 4 dp per i controlli, 8 dp per schede e finestre. */
-private val FluentShapes = androidx.compose.material3.Shapes(
+internal val FluentShapes = androidx.compose.material3.Shapes(
     extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
     small = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
     medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
@@ -113,7 +113,7 @@ fun fluentScheme(c: androidx.compose.material3.ColorScheme): androidx.compose.ma
 }
 
 /** Angoli dei vecchi telefoni HTC: piccoli e uguali, 4 dp per i controlli e 6 dp per pannelli e finestre. */
-private val SenseShapes = androidx.compose.material3.Shapes(
+internal val SenseShapes = androidx.compose.material3.Shapes(
     extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
     small = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
     medium = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),

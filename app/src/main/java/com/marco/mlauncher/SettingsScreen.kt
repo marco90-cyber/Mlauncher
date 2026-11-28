@@ -244,18 +244,32 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
     }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     // stile Motorola (solo tema Personale con l'opzione attiva; Fluent e Sensation hanno già il loro): sfondo nero o bianco sull'elenco principale
-    val moto = vm.settings.settingsStyle == "moto" && vm.settings.launcherTheme == "custom" && !LocalSense.current && !LocalFluent.current
+    // «Stile delle impostazioni» (solo nel tema Personale): le impostazioni possono avere la grafica di Motorola, Fluent o Sensation anche con un altro tema per la Home
+    val sel = if (vm.settings.launcherTheme == "custom") vm.settings.settingsStyle else "default"
+    val moto = sel == "moto" && !LocalSense.current && !LocalFluent.current
+    val fluentOn = LocalFluent.current || sel == "fluent"
+    val senseOn = LocalSense.current || sel == "sense"
     val topBg by androidx.compose.animation.animateColorAsState(
         if (moto) motoBg(cs) else cs.surface, label = "motoBg"
     )
     // Motorola su tutte le pagine: righe e gruppi della libreria usano "surfaceContainer" come fondo, i fili tra le righe lo sfondo
-    val motoScheme = if (moto) cs.copy(
-        surface = motoBg(cs), background = motoBg(cs), surfaceContainer = motoCard(cs), surfaceContainerLow = motoCard(cs)
-    ) else cs
+    val motoScheme = when {
+        moto -> cs.copy(
+            surface = motoBg(cs), background = motoBg(cs), surfaceContainer = motoCard(cs), surfaceContainerLow = motoCard(cs)
+        )
+        sel == "sense" && !LocalSense.current && !LocalFluent.current -> guardScheme(senseScheme(cs, greenAccent = false))
+        sel == "fluent" && !LocalSense.current && !LocalFluent.current -> guardScheme(fluentScheme(cs))
+        else -> cs
+    }
+    val motoShapes = when {
+        sel == "sense" && !LocalSense.current && !LocalFluent.current -> SenseShapes
+        sel == "fluent" && !LocalSense.current && !LocalFluent.current -> FluentShapes
+        else -> MaterialTheme.shapes
+    }
     // l'elenco principale (e le pagine da cui si entra in un sottomenu) ricordano dov'eri: tornando indietro non ripartono dall'inizio
     val keptScroll = remember { HashMap<String?, androidx.compose.foundation.ScrollState>() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight, LocalMoto provides moto) {
-    MaterialTheme(colorScheme = motoScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight, LocalMoto provides moto, LocalFluent provides fluentOn, LocalSense provides senseOn) {
+    MaterialTheme(colorScheme = motoScheme, typography = MaterialTheme.typography, shapes = motoShapes) {
     Scaffold(
         containerColor = topBg,
         // la barra Sense non si richiude: senza la barra grande lo scorrimento non va collegato (lo bloccherebbe)
@@ -1765,7 +1779,7 @@ private fun PageMine(vm: LauncherViewModel, host: Host) {
         ChoiceRow("Stile degli interruttori", SWITCH_STYLES, s.switchStyle, preview = { SwitchStylePreview(it) }) { vm.setSetting("switchStyle", it) }
         ChoiceRow(
             "Stile delle impostazioni",
-            listOf("default" to "Predefinito", "moto" to "Motorola (card, icone colorate)"),
+            listOf("default" to "Predefinito", "moto" to "Motorola (card, icone colorate)", "fluent" to "Fluent (Windows 11)", "sense" to "Sensation (HTC Sense)"),
             s.settingsStyle
         ) { vm.setSetting("settingsStyle", it) }
     }
