@@ -17,6 +17,7 @@ import java.io.File
 class AppFont(val key: String, val label: String, val asset: String, val bold: String? = null, val variable: Boolean = true)
 
 val APP_FONTS = listOf(
+    AppFont("motorola", "Motorola (Roboto Flex)", "fonts/robotoflex.ttf"),
     AppFont("poppins", "Poppins", "fonts/poppins_regular.ttf", "fonts/poppins_bold.ttf", variable = false),
     AppFont("opensans", "Open Sans", "fonts/opensans.ttf"),
     AppFont("montserrat", "Montserrat", "fonts/montserrat.ttf"),
