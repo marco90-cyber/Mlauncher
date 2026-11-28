@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Notifications
@@ -139,6 +141,39 @@ private fun pageTitle(key: String?) = when (key) {
     else -> if (key.startsWith("mat_")) MAT_ELEMENTS.firstOrNull { it.first == key.removePrefix("mat_") }?.second ?: "Stile" else "Impostazioni"
 }
 
+/** true = elenco delle impostazioni in stile Motorola (card raggruppate, icone tonde colorate, ricerca a pillola). */
+private val LocalMoto = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+private fun motoDark(cs: androidx.compose.material3.ColorScheme) = cs.surface.luminance() < 0.5f
+
+/** Sfondo dell'elenco: nero in scuro, bianco in chiaro. */
+private fun motoBg(cs: androidx.compose.material3.ColorScheme) = if (motoDark(cs)) Color.Black else Color.White
+
+/** Card dei gruppi: appena velata del colore del tema (bluastra in scuro, grigio caldo in chiaro). */
+private fun motoCard(cs: androidx.compose.material3.ColorScheme) =
+    if (motoDark(cs)) androidx.compose.ui.graphics.lerp(Color.Black, cs.primary, 0.16f)
+    else androidx.compose.ui.graphics.lerp(Color(0xFFF3F2F1), cs.primary, 0.03f)
+
+/** Icona tonda della voce: colore per argomento (cerchio chiaro e simbolo scuro, uguali in chiaro e scuro). */
+private fun motoTone(key: String): Pair<Color, Color> = when (key) {
+    "theme", "wallpaper", "iconstyle", "material" -> Color(0xFFFFB878) to Color(0xFF4A2300)   // arancione: aspetto
+    "icons", "log" -> Color(0xFFFFB3B0) to Color(0xFF5C0F12)                                   // rosso: notifiche, errori
+    "widgets", "search" -> Color(0xFF8FD694) to Color(0xFF0A3A12)                              // verde
+    "minus", "anim" -> Color(0xFFF2A9F2) to Color(0xFF4A0F4A)                                  // rosa
+    "info" -> Color(0xFFC4C7D0) to Color(0xFF2B2F38)                                           // grigio
+    else -> Color(0xFFA9C7FF) to Color(0xFF0B2E66)                                             // azzurro
+}
+
+/** Gruppo Motorola: una card dagli angoli molto arrotondati, le voci separate da un filo del colore dello sfondo. */
+@Composable
+private fun MotoGroup(content: @Composable () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(28.dp)).background(motoBg(cs)),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) { content() }
+}
+
 /** Voce delle impostazioni da evidenziare (arrivando dalla ricerca). */
 private val LocalSettingsHighlight = androidx.compose.runtime.compositionLocalOf<String?> { null }
 
@@ -208,11 +243,16 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
         }
     }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // stile Motorola (solo tema Personale con l'opzione attiva; Fluent e Sensation hanno già il loro): sfondo nero o bianco sull'elenco principale
+    val moto = vm.settings.settingsStyle == "moto" && vm.settings.launcherTheme == "custom" && !LocalSense.current && !LocalFluent.current
+    val topBg by androidx.compose.animation.animateColorAsState(
+        if (moto && page == null) motoBg(cs) else cs.surface, label = "motoBg"
+    )
     // l'elenco principale (e le pagine da cui si entra in un sottomenu) ricordano dov'eri: tornando indietro non ripartono dall'inizio
     val keptScroll = remember { HashMap<String?, androidx.compose.foundation.ScrollState>() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight, LocalMoto provides moto) {
     Scaffold(
-        containerColor = cs.surface,
+        containerColor = topBg,
         // la barra Sense non si richiude: senza la barra grande lo scorrimento non va collegato (lo bloccherebbe)
         modifier = if (LocalSense.current) Modifier else Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -220,7 +260,7 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                 if (vm.settingsPage != null) vm.settingsBack() else vm.overlay = Overlay.NONE
             } else
             LargeTopAppBar(
-                title = { Text(if (page == "mytheme") vm.myThemeName else pageTitle(page), fontWeight = FontWeight.SemiBold) },
+                title = { Text(if (page == "mytheme") vm.myThemeName else pageTitle(page), fontWeight = if (moto && page == null) FontWeight.Bold else FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = {
                         if (vm.settingsPage != null) vm.settingsBack() else vm.overlay = Overlay.NONE
@@ -230,8 +270,8 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                 },
                 scrollBehavior = scroll,
                 colors = TopAppBarDefaults.largeTopAppBarColors(
-                    containerColor = cs.surface,
-                    scrolledContainerColor = cs.surface
+                    containerColor = topBg,
+                    scrolledContainerColor = topBg
                 )
             )
         }
@@ -308,11 +348,13 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
     val cs = MaterialTheme.colorScheme
     // ricerca tra tutte le voci delle impostazioni (si può nascondere in Informazioni → Impostazioni)
     androidx.compose.runtime.LaunchedEffect(s.settingsSearch) { if (!s.settingsSearch) vm.settingsQuery = "" }
+    val moto = LocalMoto.current
+    val card = motoCard(cs)
     if (s.settingsSearch) androidx.compose.material3.TextField(
         value = vm.settingsQuery,
         onValueChange = { vm.settingsQuery = it },
         singleLine = true,
-        placeholder = { Text("Cerca: griglia, sfondo, icone, dock\u2026") },
+        placeholder = { Text(if (moto) "Cerca nelle impostazioni" else "Cerca: griglia, sfondo, icone, dock\u2026") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
             if (vm.settingsQuery.isNotEmpty()) IconButton(onClick = { vm.settingsQuery = "" }) {
@@ -321,12 +363,15 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
         },
         shape = RoundedCornerShape(if (LocalSense.current) 6.dp else if (LocalFluent.current) 8.dp else 28.dp),
         colors = androidx.compose.material3.TextFieldDefaults.colors(
-            focusedContainerColor = cs.surfaceContainerHigh,
-            unfocusedContainerColor = cs.surfaceContainerHigh,
+            focusedContainerColor = if (moto) Color.Transparent else cs.surfaceContainerHigh,
+            unfocusedContainerColor = if (moto) Color.Transparent else cs.surfaceContainerHigh,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        // Motorola: pillola con il solo bordo, senza fondo
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).let {
+            if (moto) it.border(1.dp, cs.onSurface, RoundedCornerShape(28.dp)) else it
+        }
     )
     val q = vm.settingsQuery.trim()
     if (q.isNotEmpty()) {
@@ -355,17 +400,18 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
             }
         }
     }
-    Group(null) {
+    val homeRow: @Composable () -> Unit = {
         ListItem(
             headlineContent = { Text("Imposta come Home") },
             trailingContent = { Chevron() },
             supportingContent = {
                 Text(if (vm.isDefaultHome) "MLauncher è la Home predefinita" else "Tocca per scegliere MLauncher come Home")
             },
-            colors = prefColors(),
+            colors = if (moto) androidx.compose.material3.ListItemDefaults.colors(containerColor = card) else prefColors(),
             modifier = Modifier.clickable { host.requestHomeRole() }
         )
     }
+    if (moto) MotoGroup(homeRow) else Group(null, homeRow)
     // Un solo elenco, diviso per argomento: prima c'erano due schede (Impostazioni e Stile) e chi non conosceva
     // MLauncher non trovava metà delle voci. Ogni voce dice cosa c'è dentro, con le parole che uno cercherebbe.
     val themeTitle = LauncherThemes.of(s.launcherTheme)?.title ?: vm.myThemeName
@@ -401,7 +447,7 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
         )
     )
     sections.forEach { (title, cats) ->
-        Group(title) {
+        val groupContent: @Composable () -> Unit = {
             cats.forEach { c ->
                 ListItem(
                     headlineContent = {
@@ -413,12 +459,14 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
                             }
                         }
                     },
-                    supportingContent = { Text(c.summary) },
+                    // Motorola: solo il titolo (il riassunto resta solo per l'aggiornamento disponibile)
+                    supportingContent = if (moto && !(c.key == "info" && vm.updateInfo != null)) null else ({ Text(c.summary) }),
                     leadingContent = {
+                        val tone = if (moto) motoTone(c.key) else null
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(cs.primaryContainer),
+                            Modifier.size(44.dp).clip(CircleShape).background(tone?.first ?: cs.primaryContainer),
                             contentAlignment = Alignment.Center
-                        ) { Icon(c.icon, contentDescription = null, tint = cs.onPrimaryContainer) }
+                        ) { Icon(c.icon, contentDescription = null, tint = tone?.second ?: cs.onPrimaryContainer) }
                     },
                     trailingContent = {
                         // come Android 16: freccia per il sottomenu, separatore e interruttore principale
@@ -432,11 +480,12 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
                             else -> Chevron()
                         }
                     },
-                    colors = prefColors(),
-                    modifier = Modifier.clickable { vm.settingsPage = c.key }
+                    colors = if (moto) androidx.compose.material3.ListItemDefaults.colors(containerColor = card) else prefColors(),
+                    modifier = (if (moto) Modifier.heightIn(min = 68.dp) else Modifier).clickable { vm.settingsPage = c.key }
                 )
             }
         }
+        if (moto) MotoGroup(groupContent) else Group(title, groupContent)
     }
 }
 
@@ -1708,6 +1757,11 @@ private fun PageMine(vm: LauncherViewModel, host: Host) {
             preview = { ThemePreview(it) }
         ) { vm.setSetting("theme", it) }
         ChoiceRow("Stile degli interruttori", SWITCH_STYLES, s.switchStyle, preview = { SwitchStylePreview(it) }) { vm.setSetting("switchStyle", it) }
+        ChoiceRow(
+            "Stile delle impostazioni",
+            listOf("default" to "Predefinito", "moto" to "Motorola (card, icone colorate)"),
+            s.settingsStyle
+        ) { vm.setSetting("settingsStyle", it) }
     }
     Group("Carattere e sfondo") {
         MineLink(vm, "Carattere dell'interfaccia", AppFonts.label(s.fontKey, s.fontCustomName), "fonts")

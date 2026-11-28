@@ -22,7 +22,8 @@ val NEW_SETTINGS: Map<String, String> = mapOf(
     "Dimensione del badge" to "icons",
     "Colore del badge" to "icons",
     "Nomi su due righe" to "iconstyle",
-    "Carattere dell'interfaccia" to "iconstyle"
+    "Carattere dell'interfaccia" to "iconstyle",
+    "Stile delle impostazioni" to "mytheme"
 )
 
 /** Il ViewModel per i puntini "nuovo" delle impostazioni (le righe non lo ricevono come parametro). */

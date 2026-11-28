@@ -126,6 +126,7 @@ val SETTINGS_INDEX = listOf(
     SettingEntry("Barra di ricerca", "info", "Impostazioni", "\u00abCerca nelle impostazioni\u00bb in cima all'elenco"),
     SettingEntry("Rivedi il benvenuto", "info", "Guida", ""),
     SettingEntry("Personale", "mytheme", "Il tuo tema", "Cambia e salva ogni dettaglio dell'aspetto"),
+    SettingEntry("Stile delle impostazioni", "mytheme", "Colori e modo", "Elenco impostazioni in stile Motorola: card, icone colorate"),
     SettingEntry("Esporta in un file", "mytheme", "File", "Un file da tenere o passare a un altro telefono"),
     SettingEntry("Importa da un file", "mytheme", "File", "Legge un file di tema e sostituisce il tuo Personale"),
     SettingEntry("Controlla in automatico", "info", "Aggiornamenti", "Cerca nuove versioni di tanto in tanto, anche a Home aperta da giorni"),

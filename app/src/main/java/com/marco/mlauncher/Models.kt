@@ -421,6 +421,8 @@ class LauncherSettings(private val sp: SharedPreferences) {
     var senseSeconds by mutableStateOf(sp.getBoolean("senseSeconds", true))
     /** barra "Cerca nelle impostazioni" in cima all'elenco delle impostazioni */
     var settingsSearch by mutableStateOf(sp.getBoolean("settingsSearch", true))
+    /** aspetto dell'elenco delle impostazioni: "default" o "moto" (card raggruppate e icone tonde colorate, come Motorola) */
+    var settingsStyle by mutableStateOf(sp.getString("settingsStyle", "default") ?: "default")
     /** colori delle icone Material You: "primary", "secondary", "tertiary" */
     var themedIconColor by mutableStateOf(sp.getString("themedIconColor", "secondary") ?: "secondary")
     /** icone nel tema Liquid Glass: "normal", "clear" (logo su vetro), "tinted" (glifo colorato su vetro scuro) */
@@ -608,6 +610,7 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "senseCenter" -> senseCenter = value as String
             "senseSeconds" -> senseSeconds = value as Boolean
             "settingsSearch" -> settingsSearch = value as Boolean
+            "settingsStyle" -> settingsStyle = value as String
             "themedIconColor" -> themedIconColor = value as String
             "glassIconStyle" -> glassIconStyle = value as String
             "glassIconHighlight" -> glassIconHighlight = value as String

@@ -10,7 +10,7 @@ object MyTheme {
     /** Impostazioni di aspetto che fanno parte del tema (più le scelte dei singoli elementi, «el_…»). */
     val KEYS = listOf(
         "matStyle", "matOpacity", "matGlass", "matCorner", "iconShape", "themedIcons", "themedIconColor",
-        "switchStyle", "labelPills", "labelColor", "liquid",
+        "switchStyle", "settingsStyle", "labelPills", "labelColor", "liquid",
         "dockForm", "dockStyle", "dockOpacity", "dockGlass", "dockCorner",
         "folderBg", "folderOpacity", "folderShape", "folderBlur", "folderFollowDock",
         "indFollowDock", "pageIndicator", "glassIconStyle", "glassIconHighlight", "glassHighlight",
