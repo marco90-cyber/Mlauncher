@@ -246,11 +246,16 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
     // stile Motorola (solo tema Personale con l'opzione attiva; Fluent e Sensation hanno già il loro): sfondo nero o bianco sull'elenco principale
     val moto = vm.settings.settingsStyle == "moto" && vm.settings.launcherTheme == "custom" && !LocalSense.current && !LocalFluent.current
     val topBg by androidx.compose.animation.animateColorAsState(
-        if (moto && page == null) motoBg(cs) else cs.surface, label = "motoBg"
+        if (moto) motoBg(cs) else cs.surface, label = "motoBg"
     )
+    // Motorola su tutte le pagine: righe e gruppi della libreria usano "surfaceContainer" come fondo, i fili tra le righe lo sfondo
+    val motoScheme = if (moto) cs.copy(
+        surface = motoBg(cs), background = motoBg(cs), surfaceContainer = motoCard(cs), surfaceContainerLow = motoCard(cs)
+    ) else cs
     // l'elenco principale (e le pagine da cui si entra in un sottomenu) ricordano dov'eri: tornando indietro non ripartono dall'inizio
     val keptScroll = remember { HashMap<String?, androidx.compose.foundation.ScrollState>() }
     androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides vm.settingsHighlight, LocalMoto provides moto) {
+    MaterialTheme(colorScheme = motoScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
     Scaffold(
         containerColor = topBg,
         // la barra Sense non si richiude: senza la barra grande lo scorrimento non va collegato (lo bloccherebbe)
@@ -260,7 +265,7 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                 if (vm.settingsPage != null) vm.settingsBack() else vm.overlay = Overlay.NONE
             } else
             LargeTopAppBar(
-                title = { Text(if (page == "mytheme") vm.myThemeName else pageTitle(page), fontWeight = if (moto && page == null) FontWeight.Bold else FontWeight.SemiBold) },
+                title = { Text(if (page == "mytheme") vm.myThemeName else pageTitle(page), fontWeight = if (moto) FontWeight.Bold else FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = {
                         if (vm.settingsPage != null) vm.settingsBack() else vm.overlay = Overlay.NONE
@@ -337,6 +342,7 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
     }
     }
 }
