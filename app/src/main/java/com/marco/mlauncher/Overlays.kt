@@ -208,7 +208,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                 Modifier
                     .fillMaxSize()
                     .offset { if (onlyPrepared) IntOffset(0, 100_000) else IntOffset.Zero }
-                    .drawBehind { drawRect(Color.Black.copy(alpha = 0.18f * prog.value)) }
+                    .drawBehind { drawRect(Color.Black.copy(alpha = (if (s.folderPos == "center") 0.30f else 0.18f) * prog.value)) }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -286,7 +286,13 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                             val tr = toneRect
                             // mentre le icone passano sulla Home la cartella svanisce senza ritagliarsi:
                             // se cambiasse forma, le coordinate del dito (lette dentro la cartella) si sballerebbero
-                            if (handedOff || tr == null || p >= 0.999f) {
+                            if (centered && !handedOff) {
+                                // cartella al centro: dissolvenza e zoom leggero, senza partire dall'icona
+                                val sc = mixF(0.88f, 1f, p)
+                                scaleX = sc
+                                scaleY = sc
+                                clip = false
+                            } else if (handedOff || tr == null || p >= 0.999f) {
                                 clip = false
                             } else {
                                 // apertura a ritaglio come FolderAnimationManager: il riquadro parte dalle misure
@@ -346,7 +352,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                             // e arrivano al loro posto (e al contrario in chiusura), come in Lawnchair
                                             .graphicsLayer {
                                                 val p = if (handedOff) 1f else prog.value
-                                                if (p >= 0.999f || b.w <= 1f) return@graphicsLayer
+                                                if (centered || p >= 0.999f || b.w <= 1f) return@graphicsLayer
                                                 val iconTop = padPx + folderIconPx / 2f
                                                 val cx = b.root.x + b.w / 2f
                                                 val cy = b.root.y + iconTop
@@ -469,7 +475,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                             color = fgColor,
                                             modifier = Modifier
                                                 // le etichette compaiono verso la fine dell'apertura e spariscono subito in chiusura
-                                                .graphicsLayer { alpha = if (handedOff) 1f else (prog.value * 1.6f - 0.6f).coerceIn(0f, 1f) }
+                                                .graphicsLayer { alpha = if (handedOff || centered) 1f else (prog.value * 1.6f - 0.6f).coerceIn(0f, 1f) }
                                                 .padding(top = 4.dp, start = 2.dp, end = 2.dp)
                                         )
                                     }
@@ -503,7 +509,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                 // in chiusura sparisce nei primi 32 ms
                                 .graphicsLayer {
                                     val p = prog.value
-                                    alpha = if (handedOff) 1f
+                                    alpha = if (handedOff || centered) 1f
                                     else if (opening) ((p - 0.16f) / 0.84f).coerceIn(0f, 1f)
                                     else ((p - 0.84f) / 0.16f).coerceIn(0f, 1f)
                                 }
