@@ -159,7 +159,6 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
             )
         )
     }
-    val geo = remember { floatArrayOf(0.5f, 0.5f) }
     // letto in composizione solo come sì/no: la cartella non si ricompone a ogni fotogramma dell'animazione
     val animating by remember { androidx.compose.runtime.derivedStateOf { prog.value > 0.001f } }
     run {
@@ -224,7 +223,6 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                 val folderIcon = vm.homeIconDp().dp
                 val colW = maxOf(72.dp, folderIcon + 22.dp)
                 val cardW = if (big) (conf.screenWidthDp - 32).dp else minOf(colW * cols + 24.dp, (conf.screenWidthDp - 32).dp)
-                val cardWpx = with(dens) { cardW.toPx() }
                 val m = with(dens) { 16.dp.toPx() }
                 // margini sicuri: mai sotto la barra di stato, la barra di navigazione o il foro della fotocamera
                 val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -234,7 +232,10 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                 val safeRight = maxOf(m, bars.getRight(dens, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat() + m)
                 val hasAnchor = anchor != Rect.Zero
                 val centered = s.folderPos == "center" || !hasAnchor
-                val startScale = if (hasAnchor) (anchor.width / cardWpx).coerceIn(0.2f, 0.7f) else 0.85f
+                // zona dell'icona della cartella sulla Home: da qui nasce il riquadro (come in Lawnchair)
+                val iconRegion = if (hasAnchor) folderIconRegion(anchor) else Rect.Zero
+                val folderIconPx = with(dens) { folderIcon.toPx() }
+                val padPx = with(dens) { 8.dp.toPx() }
                 Box(
                     Modifier.layout { measurable, c ->
                         val pl = measurable.measure(c.copy(minWidth = 0, minHeight = 0))
@@ -246,10 +247,6 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                             centered -> safeTop + (sh - safeTop - safeBottom - pl.height) / 2f
                             else -> anchor.bottom + m * 0.75f - pl.height
                         }.coerceIn(safeTop, maxOf(safeTop, sh - pl.height - safeBottom))
-                        // l'animazione parte sempre dall'icona della cartella
-                        val ox = if (hasAnchor) anchor.center.x else cx
-                        geo[0] = ((ox - cardX) / pl.width).coerceIn(0f, 1f)
-                        geo[1] = if (hasAnchor) ((anchor.center.y - y) / pl.height).coerceIn(0f, 1f) else 0.5f
                         val tr = Rect(cardX, y, cardX + pl.width, y + pl.height)
                         if (toneRect != tr) toneRect = tr
                         layout(c.maxWidth, c.maxHeight) { pl.place(cardX.roundToInt(), y.roundToInt()) }
@@ -285,14 +282,26 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                         // prima di vetro e sfondo: così anche lo sfondo della cartella si rimpicciolisce e svanisce
                         .graphicsLayer {
                             val p = prog.value
-                            // mentre le icone passano sulla Home la cartella svanisce senza rimpicciolirsi:
-                            // se cambiasse scala, le coordinate del dito (lette dentro la cartella) si sballerebbero
-                            val sc = if (handedOff) 1f else startScale + (1f - startScale) * p
-                            scaleX = sc
-                            scaleY = sc
-                            transformOrigin = TransformOrigin(geo[0], geo[1])
                             alpha = minOf(1f, p * 4f)
-                            clip = false
+                            val tr = toneRect
+                            // mentre le icone passano sulla Home la cartella svanisce senza ritagliarsi:
+                            // se cambiasse forma, le coordinate del dito (lette dentro la cartella) si sballerebbero
+                            if (handedOff || tr == null || p >= 0.999f) {
+                                clip = false
+                            } else {
+                                // apertura a ritaglio come FolderAnimationManager: il riquadro parte dalle misure
+                                // dell'icona e si allarga fino alla cartella, con gli angoli che cambiano
+                                val r0 = if (hasAnchor) Rect(
+                                    iconRegion.left - tr.left, iconRegion.top - tr.top,
+                                    iconRegion.right - tr.left, iconRegion.bottom - tr.top
+                                ) else Rect(size.width * 0.4f, size.height * 0.4f, size.width * 0.6f, size.height * 0.6f)
+                                val rect = Rect(
+                                    mixF(r0.left, 0f, p), mixF(r0.top, 0f, p),
+                                    mixF(r0.right, size.width, p), mixF(r0.bottom, size.height, p)
+                                )
+                                clip = true
+                                shape = RevealShape(rect, mixF(minOf(r0.width, r0.height) * 0.3f, 28.dp.toPx(), p))
+                            }
                         }
                         .then(
                             if (dockSpec != null && followDock)
@@ -330,7 +339,39 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                             .onGloballyPositioned {
                                                 b.window = it.boundsInWindow()
                                                 b.root = it.positionInRoot()
+                                                b.w = it.size.width.toFloat()
                                                 cellRects[appId] = it.boundsInRoot()
+                                            }
+                                            // icone che volano: partono dalla loro posizione nell'anteprima della cartella
+                                            // e arrivano al loro posto (e al contrario in chiusura), come in Lawnchair
+                                            .graphicsLayer {
+                                                val p = if (handedOff) 1f else prog.value
+                                                if (p >= 0.999f || b.w <= 1f) return@graphicsLayer
+                                                val iconTop = padPx + folderIconPx / 2f
+                                                val cx = b.root.x + b.w / 2f
+                                                val cy = b.root.y + iconTop
+                                                val idx = ids.indexOf(appId)
+                                                val preview = hasAnchor && idx in 0..8 && idx < perPage
+                                                val slotX: Float
+                                                val slotY: Float
+                                                val slotScale: Float
+                                                if (preview) {
+                                                    slotX = iconRegion.left + iconRegion.width * (0.14f + 0.36f * (idx % 3))
+                                                    slotY = iconRegion.top + iconRegion.height * (0.14f + 0.36f * (idx / 3))
+                                                    slotScale = iconRegion.width * 0.24f / folderIconPx
+                                                } else {
+                                                    slotX = if (hasAnchor) iconRegion.center.x else cx
+                                                    slotY = if (hasAnchor) iconRegion.center.y else cy
+                                                    slotScale = 0.2f
+                                                    alpha = p
+                                                }
+                                                val t = 1f - p
+                                                transformOrigin = TransformOrigin(0.5f, iconTop / size.height)
+                                                translationX = (slotX - cx) * t
+                                                translationY = (slotY - cy) * t
+                                                val sc = mixF(slotScale, 1f, p)
+                                                scaleX = sc
+                                                scaleY = sc
                                             }
                                             .clip(RoundedCornerShape(16.dp))
                                             .pointerInput(appId) {
@@ -426,7 +467,10 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             color = fgColor,
-                                            modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp)
+                                            modifier = Modifier
+                                                // le etichette compaiono verso la fine dell'apertura e spariscono subito in chiusura
+                                                .graphicsLayer { alpha = if (handedOff) 1f else (prog.value * 1.6f - 0.6f).coerceIn(0f, 1f) }
+                                                .padding(top = 4.dp, start = 2.dp, end = 2.dp)
                                         )
                                     }
                                 }
@@ -452,7 +496,20 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                // nome in dissolvenza come Lawnchair: in apertura compare dopo i primi 32 ms,
+                                // in chiusura sparisce nei primi 32 ms
+                                .graphicsLayer {
+                                    val p = prog.value
+                                    alpha = if (handedOff) 1f
+                                    else if (opening) ((p - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                                    else ((p - 0.84f) / 0.16f).coerceIn(0f, 1f)
+                                }
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             // il nome si modifica solo tenendolo premuto (così un tocco non apre la tastiera)
                             var editingName by remember(folderId) { mutableStateOf(false) }
                             val nameStyle = TextStyle(
@@ -1684,4 +1741,24 @@ private fun EmptySearch(modifier: Modifier) {
         Spacer(Modifier.height(12.dp))
         Text("Cerca un'app", style = MaterialTheme.typography.titleMedium, color = onPanel(cs.onSurfaceVariant))
     }
+}
+
+private fun mixF(a: Float, b: Float, p: Float) = a + (b - a) * p
+
+/** Ritaglio dell'apertura cartella: rettangolo arrotondato che cresce dall'icona alla cartella. */
+private class RevealShape(val rect: Rect, val radius: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): androidx.compose.ui.graphics.Outline = androidx.compose.ui.graphics.Outline.Rounded(
+        androidx.compose.ui.geometry.RoundRect(rect, androidx.compose.ui.geometry.CornerRadius(radius))
+    )
+}
+
+/** Quadrato dell'icona della cartella dentro la sua cella sulla Home (l'icona sta in alto se sotto c'è il nome). */
+private fun folderIconRegion(anchor: Rect): Rect {
+    val side = minOf(anchor.width, anchor.height)
+    val top = if (anchor.height > anchor.width * 1.15f) anchor.top else anchor.center.y - side / 2f
+    return Rect(anchor.center.x - side / 2f, top, anchor.center.x + side / 2f, top + side)
 }
