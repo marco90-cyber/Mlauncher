@@ -393,6 +393,9 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        AppLog.i(if (hasFocus) "Home: finestra con il focus" else "Home: finestra senza focus")
+        if (hasFocus && focusLost) vm.onHomeFocusBack()
+        focusLost = !hasFocus
         if (hasFocus && afterUpdate) AppLog.i("Avvio dopo l'aggiornamento: Home n. $instanceNo in primo piano con il focus")
         if (hasFocus && unlockArmed && !keyguardLocked()) playUnlock()
     }
@@ -475,8 +478,11 @@ class MainActivity : ComponentActivity(), Host {
         }
     }
 
+    private var focusLost = false
+
     override fun onPause() {
         super.onPause()
+        AppLog.i("Home in pausa")
         lateH.removeCallbacks(lateResume)
         lateH.removeCallbacks(visibleCheck)
         Perf.onPause()

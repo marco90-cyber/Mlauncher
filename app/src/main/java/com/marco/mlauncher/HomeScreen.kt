@@ -259,6 +259,17 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
         menuItem = null
         menuFading = false
     }
+    // la finestra ha perso e ritrovato il focus senza fermarsi (Recenti annullato): stesso azzeramento
+    LaunchedEffect(vm.focusSignal) {
+        if (vm.focusSignal == 0) return@LaunchedEffect
+        if (drag != null || menuItem != null || menuFading) {
+            AppLog.i("Focus ritrovato con " + (if (drag != null) "un trascinamento" else "un menu") + " a metà: azzerato")
+        }
+        drag = null
+        menuItem = null
+        menuFading = false
+        vm.clearReorderPreview()
+    }
     val edit = vm.editMode
     val topPad = 6.dp
     // anteprima pagine (come Nova): la Home si rimpicciolisce

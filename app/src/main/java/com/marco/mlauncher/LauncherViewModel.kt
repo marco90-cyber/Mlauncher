@@ -2752,6 +2752,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         stopSignal += 1
     }
 
+    /**
+     * La finestra della Home ha perso il focus senza fermarsi (Recenti sbirciato e annullato, tendina, finestre di
+     * sistema): il sistema si prende il tocco e il dito non finisce il trascinamento. Al ritorno del focus la
+     * schermata azzera trascinamenti e menu rimasti a metà, altrimenti la Home resta visibile ma non risponde.
+     */
+    var focusSignal by mutableIntStateOf(0)
+        private set
+
+    fun onHomeFocusBack() {
+        focusSignal += 1
+    }
+
     // ---------- icone portate fuori da una cartella aperta ----------
 
     /** La cartella aperta si chiude e le app trascinate passano sulla Home (il dito resta sull'icona). */
