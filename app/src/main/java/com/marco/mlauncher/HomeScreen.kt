@@ -1071,9 +1071,11 @@ private fun PageDots(count: Int, state: PagerState, style: String, st: LauncherS
                 .onSizeChanged { pillHalf = it.width / 2f }
                 .then(
                     if (ios) Modifier.pointerInput(Unit) {
-                        detectTapGestures(onTap = {
-                            if (showSearch) onSearch() else showSearch = true
-                        })
+                        detectTapGestures(
+                            // la pressione lunga apre Pagine: al rilascio non conta come tocco
+                            onLongPress = { },
+                            onTap = { if (showSearch) onSearch() else showSearch = true }
+                        )
                     } else Modifier
                 )
                 .animateContentSize(tween(Motion.FOLDER, easing = Motion.EmphasizedDecelerate))
