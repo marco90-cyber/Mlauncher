@@ -2924,6 +2924,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun pageEmpty(p: Int) = items.none { it.page == p }
 
+    /** schermata Pagine (pressione lunga su "Cerca") */
+    var pagesScreen by mutableStateOf(false)
+
+    /** Sposta la pagina [from] in [to]: icone, widget e pagina principale la seguono. Non elimina niente. */
+    fun movePage(from: Int, to: Int): Boolean {
+        if (blockedByLock()) return false
+        if (from == to || from !in 0 until pageCount || to !in 0 until pageCount) return false
+        fun map(p: Int): Int = when {
+            p == from -> to
+            from < to && p in (from + 1)..to -> p - 1
+            from > to && p in to until from -> p + 1
+            else -> p
+        }
+        for (it in items.toList()) {
+            if (it.page >= 0) { val np = map(it.page); if (np != it.page) replace(it, it.at(np, it.x, it.y)) }
+        }
+        val hp = settings.homePage
+        if (map(hp) != hp) settings.set("homePage", map(hp))
+        saveLayout()
+        return true
+    }
+
     /** Elimina una pagina con tutto quello che c'è (le app restano nel cassetto). */
     fun deletePage(p: Int) {
         if (blockedByLock()) return

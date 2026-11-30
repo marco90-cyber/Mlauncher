@@ -70,6 +70,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -810,7 +811,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                     Spacer(Modifier.height(2.dp))
                     pagerContent(Modifier.weight(1f).fillMaxWidth())
                     // tema Sensation: niente indicatore di pagina né ricerca sopra la barra
-                    if (s.launcherTheme != "sensation") ovHide { PageDots(vm.pageCount, pagerState, vm.settings.pageIndicator, vm.settings, vm.labelDark) { vm.searchFocus = true; vm.overlay = Overlay.DRAWER } }
+                    if (s.launcherTheme != "sensation") ovHide { PageDots(vm.pageCount, pagerState, vm.settings.pageIndicator, vm.settings, vm.labelDark, onPages = { vm.pagesScreen = true }) { vm.searchFocus = true; vm.overlay = Overlay.DRAWER } }
                 }
                 if (!seascape && (!s.hideDock || edit)) ovHide { dockContent() }
             }
@@ -824,7 +825,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
             Spacer(Modifier.height(topPad))
             pagerContent(Modifier.weight(1f).fillMaxWidth())
             // tema Sensation: niente indicatore di pagina né ricerca sopra la barra
-                    if (s.launcherTheme != "sensation") ovHide { PageDots(vm.pageCount, pagerState, vm.settings.pageIndicator, vm.settings, vm.labelDark) { vm.searchFocus = true; vm.overlay = Overlay.DRAWER } }
+                    if (s.launcherTheme != "sensation") ovHide { PageDots(vm.pageCount, pagerState, vm.settings.pageIndicator, vm.settings, vm.labelDark, onPages = { vm.pagesScreen = true }) { vm.searchFocus = true; vm.overlay = Overlay.DRAWER } }
             if ((!s.hideDock || edit) && s.launcherTheme == "sensation") ovHide {
                 SideEffect { dockRect = Rect.Zero }
                 SenseBar(vm, host)
@@ -854,6 +855,8 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
             }
         }
 
+
+        if (vm.pagesScreen) PagesManagerScreen(vm)
 
         // menu rapido
         val mi = menuItem
@@ -998,7 +1001,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
 }
 
 @Composable
-private fun PageDots(count: Int, state: PagerState, style: String, st: LauncherSettings, darkText: Boolean = false, onSearch: () -> Unit) {
+private fun PageDots(count: Int, state: PagerState, style: String, st: LauncherSettings, darkText: Boolean = false, onPages: () -> Unit = {}, onSearch: () -> Unit) {
     val scope = rememberCoroutineScope()
     val view = androidx.compose.ui.platform.LocalView.current
     var scrubbing by remember { mutableStateOf(false) }
@@ -1013,22 +1016,31 @@ private fun PageDots(count: Int, state: PagerState, style: String, st: LauncherS
         }
     }
     val scale by animateFloatAsState(if (scrubbing) 1.25f else 1f, label = "scrub")
+    var pillHalf by remember { mutableStateOf(0f) }
     Box(
         Modifier
             .fillMaxWidth()
             .height(if (ios) 34.dp else 24.dp)
-            .pointerInput(count) {
-                if (count <= 1) return@pointerInput
+            .pointerInput(count, ios) {
+                if (count <= 1 && !ios) return@pointerInput
                 // tieni premuto e scorri sull'indicatore per cambiare pagina
                 fun pageAt(x: Float) = ((x / size.width) * count).toInt().coerceIn(0, count - 1)
                 detectDragGesturesAfterLongPress(
                     onDragStart = { o ->
+                        // pressione lunga su "Cerca": apre la schermata Pagine
+                        if (ios && showSearch && kotlin.math.abs(o.x - size.width / 2f) < pillHalf + 16.dp.toPx()) {
+                            Haptics.press(view)
+                            onPages()
+                            return@detectDragGesturesAfterLongPress
+                        }
+                        if (count <= 1) return@detectDragGesturesAfterLongPress
                         scrubbing = true
                         Haptics.press(view)
                         val p = pageAt(o.x)
                         if (p != state.currentPage) scope.launch { state.scrollToPage(p) }
                     },
                     onDrag = { ch, _ ->
+                        if (!scrubbing) return@detectDragGesturesAfterLongPress
                         ch.consume()
                         val p = pageAt(ch.position.x)
                         if (p != state.currentPage) scope.launch { state.scrollToPage(p) }
@@ -1056,6 +1068,7 @@ private fun PageDots(count: Int, state: PagerState, style: String, st: LauncherS
             Modifier
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .then(look)
+                .onSizeChanged { pillHalf = it.width / 2f }
                 .then(
                     if (ios) Modifier.pointerInput(Unit) {
                         detectTapGestures(onTap = {
