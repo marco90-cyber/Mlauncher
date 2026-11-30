@@ -2749,7 +2749,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onHomeStopped() {
         drawerDrag = null
         clearReorderPreview()
-        finishStuckExplosions()
         stopSignal += 1
     }
 
@@ -2762,7 +2761,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
 
     fun onHomeFocusBack() {
-        finishStuckExplosions()
         focusSignal += 1
     }
 
@@ -3393,13 +3391,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else {
             finishExplode(app.id)
         }
-    }
-
-    /** Animazioni di disinstallazione rimaste a metà (Home fermata o finestra senza focus): le concludo. */
-    private fun finishStuckExplosions() {
-        if (exploding.isEmpty()) return
-        AppLog.w("Disinstallazione: concludo ${exploding.size} animazioni rimaste a metà")
-        exploding.toList().forEach { finishExplode(it) }
     }
 
     fun finishExplode(appId: String) {
