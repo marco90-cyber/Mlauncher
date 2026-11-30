@@ -1154,12 +1154,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val pkgs: Set<String> = HashSet(cacheChanged)
             cacheFull = false
             cacheChanged.clear()
+            var needFull = false
             withContext(bg) {
                 cacheLock.withLock {
                     val t0 = System.currentTimeMillis()
                     var written = 0
                     try {
                         val dir = iconDir
+                        if (!full) {
+                            // Salvataggio parziale: se la lista è molto più piccola di quella già su disco non è
+                            // la lista vera (es. aggiornamenti arrivati a Launcher appena riavviato): non la scrivo,
+                            // altrimenti al prossimo avvio la Home comparirebbe con 2-3 app. Ricarico tutto.
+                            val prev = try {
+                                JSONObject(java.io.File(dir, "index.json").readText()).getJSONArray("apps").length()
+                            } catch (e: Exception) { 0 }
+                            if (prev >= 20 && list.size * 2 < prev) {
+                                AppLog.w("Cache icone: lista di ${list.size} app contro ${prev} già salvate, non la sovrascrivo e ricarico tutte le app")
+                                needFull = true
+                                return@withLock
+                            }
+                        }
                         if (full) dir.deleteRecursively()
                         dir.mkdirs()
                         val arr = JSONArray()
@@ -1208,6 +1222,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
+            if (needFull) refreshAll()
         }
     }
 
@@ -1347,6 +1362,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 unchanged
             }.keys
             if (loaded && same.size == fresh.size) return@launch
+            if (!loaded) {
+                // La lista delle app non c'è ancora (Launcher appena riavviato dal sistema, aggiornamenti arrivati
+                // prima della cache): unire solo questi pacchetti darebbe una lista di 2-3 app, che poi finisce in
+                // cache e fa ripulire il layout. Prima carico la lista completa.
+                AppLog.i("Aggiornamenti di ${list.size} pacchetti prima del caricamento delle app: carico tutte le app")
+                refreshAll()
+                return@launch
+            }
             for ((pkg, got) in fresh) {
                 if (loaded && pkg in same) continue
                 val old = map.values.filter { it.pkg == pkg }
@@ -1373,7 +1396,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (pkg != null) queuePkg(pkg) else refreshAll()
     }
 
+    /** Vero solo dopo un caricamento completo delle app dal sistema (non dalla cache): la lista è quella vera. */
+    private var fullListLoaded = false
+    private var refreshingAll = false
+
+    private var refreshAllAgain = false
+
     private fun refreshAll() {
+        if (refreshingAll) { refreshAllAgain = true; return }
+        refreshingAll = true
         val t0 = System.currentTimeMillis()
         viewModelScope.launch {
             val packName = settings.iconPack
@@ -1389,11 +1420,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             fresh.forEach { map[it.id] = it }
             apps = map
             sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+            fullListLoaded = true
+            refreshingAll = false
             reconcile()
             loaded = true
             AppLog.i("App caricate: ${map.size} in ${System.currentTimeMillis() - t0} ms")
             Perf.time("Caricamento completo di app e icone", System.currentTimeMillis() - t0)
             saveAppCache(map.values.toList(), packName)
+            if (refreshAllAgain) { refreshAllAgain = false; refreshAll() }
         }
     }
 
@@ -2095,6 +2129,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun reconcile() {
         val ids = apps.keys
         if (ids.isEmpty()) return
+        // Lista incompleta (non caricata dal sistema e molto più piccola di quella già vista): non tocco il layout,
+        // altrimenti le icone delle app mancanti verrebbero tolte dalla Home e il salvataggio le cancellerebbe.
+        if (!fullListLoaded && knownIds.size >= 20 && ids.size * 2 < knownIds.size) {
+            AppLog.w("Layout non toccato: lista app incompleta (${ids.size} contro ${knownIds.size} già viste)")
+            return
+        }
         if (!hasLayout) {
             buildDefault()
             hasLayout = true
