@@ -406,7 +406,8 @@ class MainActivity : ComponentActivity(), Host {
         // (un gesto Recenti fatto e annullato sulla Home ferma il Launcher per un attimo:
         //  lì niente animazione, altrimenti si sovrappone a quella del sistema)
         val away = android.os.SystemClock.uptimeMillis() - stoppedAt
-        if (wasStopped && !stoppedByScreenOff && (launchedSinceStart || away > 1500)) vm.playReturn(fromApp = true)
+        // (dopo il dialogo di disinstallazione non c'è animazione di ritorno: parte quella dell'icona che scoppia)
+        if (wasStopped && !stoppedByScreenOff && !vm.uninstallInProgress && (launchedSinceStart || away > 1500)) vm.playReturn(fromApp = true)
         // tornato dallo schermo spento con il blocco ancora attivo: la Home si mette già al punto di partenza
         // dell'animazione, che parte allo sblocco
         if (wasStopped && stoppedByScreenOff) {

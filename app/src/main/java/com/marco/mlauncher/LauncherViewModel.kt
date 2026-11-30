@@ -3363,6 +3363,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---------- disinstallazione ----------
 
+    /** La Home è tornata dal dialogo di disinstallazione del sistema (non da un'app aperta dall'utente). */
+    val uninstallInProgress: Boolean get() = pendingUninstall != null
+
     fun beginUninstall(app: AppEntry) {
         pendingUninstall = app
         AppLog.i("Disinstallazione: richiesta per ${app.pkg}")
