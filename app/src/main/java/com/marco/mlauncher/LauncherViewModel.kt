@@ -2749,6 +2749,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onHomeStopped() {
         drawerDrag = null
         clearReorderPreview()
+        finishStuckExplosions()
         stopSignal += 1
     }
 
@@ -2761,6 +2762,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
 
     fun onHomeFocusBack() {
+        finishStuckExplosions()
         focusSignal += 1
     }
 
@@ -3365,23 +3367,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun beginUninstall(app: AppEntry) {
         pendingUninstall = app
+        AppLog.i("Disinstallazione: richiesta per ${app.pkg}")
     }
 
     fun uninstallCancelled() {
+        AppLog.i("Disinstallazione: annullata")
         pendingUninstall = null
     }
 
     fun uninstallSucceeded() {
         val app = pendingUninstall ?: return
         val onHome = items.any { it is AppItem && it.appId == app.id }
+        AppLog.i("Disinstallazione: riuscita per ${app.pkg}" + if (onHome && settings.uninstallAnim != "none") ", parte l'animazione" else "")
         if (onHome && settings.uninstallAnim != "none") {
             exploding.add(app.id)
+            // se l'animazione viene interrotta (Home fermata o senza focus a metà) l'icona non deve restare
+            // a mezzo: dopo un po' la tolgo comunque
+            viewModelScope.launch {
+                delay(2500)
+                if (app.id in exploding) {
+                    AppLog.w("Disinstallazione: animazione non terminata, tolgo l'icona")
+                    finishExplode(app.id)
+                }
+            }
         } else {
             finishExplode(app.id)
         }
     }
 
+    /** Animazioni di disinstallazione rimaste a metà (Home fermata o finestra senza focus): le concludo. */
+    private fun finishStuckExplosions() {
+        if (exploding.isEmpty()) return
+        AppLog.w("Disinstallazione: concludo ${exploding.size} animazioni rimaste a metà")
+        exploding.toList().forEach { finishExplode(it) }
+    }
+
     fun finishExplode(appId: String) {
+        AppLog.i("Disinstallazione: icona tolta dalla Home")
         exploding.remove(appId)
         for (it in items.toList()) {
             when (it) {
