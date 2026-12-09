@@ -488,6 +488,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var settingsQuery by mutableStateOf("")
     var settingsHighlight by mutableStateOf<String?>(null)
     private var editModeState by mutableStateOf(false)
+    /** ultimo momento in cui la Home è tornata in primo piano, ha ripreso il focus o è stata sbloccata */
+    private var wakeAt = 0L
+    private val WAKE_GUARD_MS = 1500L
+    fun markWake() { wakeAt = android.os.SystemClock.uptimeMillis() }
     /** modifica Home; con la Home bloccata non si entra (e si avvisa) */
     var editMode: Boolean
         get() = editModeState
@@ -496,6 +500,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 lockedSignal += 1
                 return
             }
+            // appena sbloccato/tornati sulla Home il dito può essere ancora appoggiato (impronta, tocco di sblocco):
+            // quella pressione non deve far entrare in modifica da sola
+            if (v && !editModeState && android.os.SystemClock.uptimeMillis() - wakeAt < WAKE_GUARD_MS) return
             editModeState = v
             if (!v) selectedWidget = null
         }

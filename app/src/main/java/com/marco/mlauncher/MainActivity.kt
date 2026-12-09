@@ -348,6 +348,7 @@ class MainActivity : ComponentActivity(), Host {
     /** Sblocco del telefono: animazione di ritorno se la Home è quella che si vede. */
     private val unlockReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context?, i: Intent?) {
+            vm.markWake()
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) playUnlock()
         }
     }
@@ -394,6 +395,7 @@ class MainActivity : ComponentActivity(), Host {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         AppLog.i(if (hasFocus) "Home: finestra con il focus" else "Home: finestra senza focus")
+        if (hasFocus) vm.markWake()
         if (hasFocus && focusLost) vm.onHomeFocusBack()
         focusLost = !hasFocus
         if (hasFocus && afterUpdate) AppLog.i("Avvio dopo l'aggiornamento: Home n. $instanceNo in primo piano con il focus")
@@ -402,6 +404,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onStart() {
         super.onStart()
+        vm.markWake()
         // tornato da un'app (non dallo schermo spento): animazione di ritorno
         // (un gesto Recenti fatto e annullato sulla Home ferma il Launcher per un attimo:
         //  lì niente animazione, altrimenti si sovrappone a quella del sistema)
@@ -491,6 +494,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onResume() {
         super.onResume()
+        vm.markWake()
         Perf.onResume(this)
         vm.refreshUpdateFromCache()
         applyStatusBar(vm.settings.hideStatusBar)
