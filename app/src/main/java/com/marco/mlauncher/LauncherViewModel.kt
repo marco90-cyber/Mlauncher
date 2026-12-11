@@ -3397,12 +3397,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun beginUninstall(app: AppEntry) {
         pendingUninstall = app
+        // menu o trascinamento a metà non devono restare mentre il dialogo di sistema è davanti
+        focusSignal += 1
         AppLog.i("Disinstallazione: richiesta per ${app.pkg}")
     }
 
     fun uninstallCancelled() {
         AppLog.i("Disinstallazione: annullata")
         pendingUninstall = null
+        focusSignal += 1
     }
 
     fun uninstallSucceeded() {
@@ -3428,6 +3431,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun finishExplode(appId: String) {
         AppLog.i("Disinstallazione: icona tolta dalla Home")
         exploding.remove(appId)
+        // azzera sempre lo stato transitorio (trascinamento, menu, anteprima): dopo la rimozione non deve
+        // restare nulla che intercetti i tocchi
+        focusSignal += 1
         for (it in items.toList()) {
             when (it) {
                 is AppItem -> if (it.appId == appId) items.remove(it)

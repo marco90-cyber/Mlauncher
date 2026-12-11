@@ -405,15 +405,30 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
         menuRect = rect
     }
 
-    // in modifica: scuoti il telefono per compattare la pagina dall'alto in basso
+    // in modifica: scuoti il telefono per compattare la pagina dall'alto in basso.
+    // Il sensore resta acceso solo con la Home davanti (prima restava registrato anche con un'altra app aperta
+    // e riordinava la pagina 1 in background) e si registra fuori dal thread della UI.
     val ctxS = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.DisposableEffect(edit, s.shakeTidy) {
+    @Suppress("DEPRECATION")
+    val lifeOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var homeResumed by remember { mutableStateOf(lifeOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
+    androidx.compose.runtime.DisposableEffect(lifeOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) homeResumed = true
+            else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) homeResumed = false
+        }
+        lifeOwner.lifecycle.addObserver(obs)
+        onDispose { lifeOwner.lifecycle.removeObserver(obs) }
+    }
+    androidx.compose.runtime.DisposableEffect(edit, s.shakeTidy, homeResumed) {
         val sm = ctxS.getSystemService(android.hardware.SensorManager::class.java)
         val acc = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
-        if (!edit || !s.shakeTidy || sm == null || acc == null) return@DisposableEffect onDispose { }
+        if (!edit || !s.shakeTidy || !homeResumed || sm == null || acc == null) return@DisposableEffect onDispose { }
         var last = 0L
         var hits = 0
         var firstHit = 0L
+        val thread = android.os.HandlerThread("mlauncher-shake").also { it.start() }
+        val handler = android.os.Handler(thread.looper)
         val l = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
                 val g = kotlin.math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) /
@@ -429,14 +444,19 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                 if (hits >= 3 && now - last > 1500 && drag == null) {
                     last = now
                     hits = 0
-                    vm.tidyPage(pagerState.currentPage)
-                    Haptics.confirm(view)
+                    view.post {
+                        vm.tidyPage(pagerState.currentPage)
+                        Haptics.confirm(view)
+                    }
                 }
             }
             override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
         }
-        sm.registerListener(l, acc, android.hardware.SensorManager.SENSOR_DELAY_UI)
-        onDispose { sm.unregisterListener(l) }
+        sm.registerListener(l, acc, android.hardware.SensorManager.SENSOR_DELAY_UI, handler)
+        onDispose {
+            sm.unregisterListener(l)
+            thread.quitSafely()
+        }
     }
 
     // Home bloccata: avviso quando si prova a cambiarla
