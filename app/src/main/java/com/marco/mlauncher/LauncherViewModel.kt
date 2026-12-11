@@ -1383,7 +1383,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 old.forEach { map.remove(it.id) }
                 // durante una disinstallazione tengo l'icona per l'animazione
                 val pend = pendingUninstall
-                if (got.isEmpty() && pend != null && pend.pkg == pkg) old.forEach { map[it.id] = it }
+                if (got.isEmpty() && pend != null && pend.pkg == pkg) {
+                    old.forEach { map[it.id] = it }
+                    removedWhilePending = true
+                }
                 got.forEach { map[it.id] = it }
             }
             apps = map
@@ -1395,6 +1398,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     " (${t1 - t0} ms in background + ${System.currentTimeMillis() - t1} ms sulla Home)"
             )
             saveAppCache(map.values.toList(), packName, list)
+            // il pacchetto in disinstallazione è sparito: parte l'animazione dell'icona
+            if (removedWhilePending) {
+                removedWhilePending = false
+                uninstallSucceeded()
+            }
         }
     }
 
@@ -3401,7 +3409,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "modifica=$editMode, cartella aperta=${openFolderId != null}, anteprima pagine=$showOverview, " +
             "ritorno=${(returnP * 100).toInt()}%, elementi=${items.size}, pagina=${currentPage + 1}"
 
+    private var removedWhilePending = false
+    private var uninstallRunning = false
+
+    /** La Home è tornata in primo piano dopo il dialogo: se l'app è ancora installata, è stato annullato. */
+    fun checkUninstallPending() {
+        val p = pendingUninstall ?: return
+        if (uninstallRunning) return
+        val still = try { pm.getPackageInfo(p.pkg, 0); true } catch (e: Exception) { false }
+        if (still) uninstallCancelled() else uninstallSucceeded()
+    }
+
     fun beginUninstall(app: AppEntry) {
+        uninstallRunning = false
+        removedWhilePending = false
         pendingUninstall = app
         // menu o trascinamento a metà non devono restare mentre il dialogo di sistema è davanti
         focusSignal += 1
@@ -3411,11 +3432,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun uninstallCancelled() {
         AppLog.i("Disinstallazione: annullata")
         pendingUninstall = null
+        uninstallRunning = false
         focusSignal += 1
     }
 
     fun uninstallSucceeded() {
         val app = pendingUninstall ?: return
+        if (uninstallRunning) return
+        uninstallRunning = true
         val onHome = items.any { it is AppItem && it.appId == app.id }
         AppLog.i("Disinstallazione: riuscita per ${app.pkg}" + if (onHome && settings.uninstallAnim != "none") ", parte l'animazione" else "")
         if (onHome && settings.uninstallAnim != "none") {
@@ -3463,6 +3487,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         apps = map
         sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
         pendingUninstall = null
+        uninstallRunning = false
         saveLayout()
     }
 

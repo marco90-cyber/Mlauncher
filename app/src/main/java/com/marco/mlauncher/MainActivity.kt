@@ -25,13 +25,6 @@ class MainActivity : ComponentActivity(), Host {
 
     private val vm: LauncherViewModel by viewModels()
 
-    private val uninstallLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { r ->
-        watchAfterUninstall(if (r.resultCode == RESULT_OK) "riuscita" else "annullata")
-        if (r.resultCode == RESULT_OK) vm.uninstallSucceeded() else vm.uninstallCancelled()
-    }
-
     private val roleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { updateDefault() }
@@ -525,6 +518,13 @@ class MainActivity : ComponentActivity(), Host {
     override fun onResume() {
         super.onResume()
         vm.markWake()
+        if (vm.uninstallInProgress) {
+            watchAfterUninstall("ritorno alla Home")
+            // se dopo il ritorno l'app c'è ancora, la disinstallazione è stata annullata
+            lateH.postDelayed({
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) vm.checkUninstallPending()
+            }, 1500)
+        }
         Perf.onResume(this)
         vm.refreshUpdateFromCache()
         applyStatusBar(vm.settings.hideStatusBar)
@@ -872,14 +872,14 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     override fun uninstall(app: AppEntry) {
-        @Suppress("DEPRECATION") // l'unica azione che restituisce l'esito della disinstallazione
+        // Il dialogo di sistema parte in un'attività a parte (nuovo task), come l'apertura di una qualsiasi app:
+        // lanciato come figlio della Home con il risultato, al ritorno la Home restava senza tocchi finché non si
+        // passava da Recenti. L'esito si legge dalla scomparsa del pacchetto (vedi LauncherViewModel).
         val i = Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:${app.pkg}"))
-            .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         vm.beginUninstall(app)
         try {
-            // senza animazione di apertura/chiusura del dialogo di sistema: sui telefoni dove la Home restava senza
-            // tocchi dopo la disinstallazione (transizione di sistema che si sovrappone alla nostra animazione)
-            uninstallLauncher.launch(i, androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(this, 0, 0))
+            startActivity(i)
         } catch (e: Exception) {
             vm.uninstallCancelled()
         }
