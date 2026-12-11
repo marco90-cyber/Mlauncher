@@ -483,6 +483,7 @@ class MainActivity : ComponentActivity(), Host {
                     "Dopo disinstallazione ($esito) +${delayMs} ms: ritardo thread UI ${now - due} ms · " +
                         "tocchi ricevuti $tocchi (ultimo $ultimoTocco) · ultimo disegno $disegno · " +
                         "finestra ${if (hasWindowFocus()) "con" else "senza"} focus · ${lifecycle.currentState} · " +
+                        "visibile=${window.decorView.isShown} flag=0x${Integer.toHexString(window.attributes.flags)} · " +
                         vm.uninstallStateDump()
                 )
             }, due)
@@ -876,7 +877,9 @@ class MainActivity : ComponentActivity(), Host {
             .putExtra(Intent.EXTRA_RETURN_RESULT, true)
         vm.beginUninstall(app)
         try {
-            uninstallLauncher.launch(i)
+            // senza animazione di apertura/chiusura del dialogo di sistema: sui telefoni dove la Home restava senza
+            // tocchi dopo la disinstallazione (transizione di sistema che si sovrappone alla nostra animazione)
+            uninstallLauncher.launch(i, androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(this, 0, 0))
         } catch (e: Exception) {
             vm.uninstallCancelled()
         }

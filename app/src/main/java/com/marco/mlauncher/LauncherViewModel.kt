@@ -3419,12 +3419,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val onHome = items.any { it is AppItem && it.appId == app.id }
         AppLog.i("Disinstallazione: riuscita per ${app.pkg}" + if (onHome && settings.uninstallAnim != "none") ", parte l'animazione" else "")
         if (onHome && settings.uninstallAnim != "none") {
-            exploding.add(app.id)
+            // l'animazione parte dopo la chiusura del dialogo di sistema: se le due si sovrappongono la Home
+            // poteva restare senza tocchi finché non si passava da Recenti
             // se l'animazione viene interrotta (Home fermata o senza focus a metà) l'icona non deve restare
             // a mezzo: dopo un po' la tolgo comunque
             viewModelScope.launch {
+                delay(600)
+                if (pendingUninstall?.id == app.id) exploding.add(app.id)
                 delay(2500)
-                if (app.id in exploding) {
+                if (app.id in exploding || pendingUninstall?.id == app.id) {
                     AppLog.w("Disinstallazione: animazione non terminata, tolgo l'icona")
                     finishExplode(app.id)
                 }
