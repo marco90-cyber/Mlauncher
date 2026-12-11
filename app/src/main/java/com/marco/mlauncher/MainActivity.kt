@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity(), Host {
     private val uninstallLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { r ->
+        watchAfterUninstall(if (r.resultCode == RESULT_OK) "riuscita" else "annullata")
         if (r.resultCode == RESULT_OK) vm.uninstallSucceeded() else vm.uninstallCancelled()
     }
 
@@ -461,7 +462,35 @@ class MainActivity : ComponentActivity(), Host {
     @Volatile private var lastTouch = 0L
     @Volatile private var touching = false
 
+    @Volatile private var downCount = 0
+
+    /**
+     * Dopo una disinstallazione scrive nel registro, a 0,5 / 1,5 / 3 / 6 / 12 s, lo stato della Home: serve a
+     * capire perché a volte non risponde più (tocchi arrivati, finestra ridisegnata, ritardo del thread UI,
+     * stati rimasti a metà).
+     */
+    private fun watchAfterUninstall(esito: String) {
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val downs0 = downCount
+        for (delayMs in longArrayOf(500, 1500, 3000, 6000, 12000)) {
+            val due = t0 + delayMs
+            lateH.postAtTime({
+                val now = android.os.SystemClock.uptimeMillis()
+                val tocchi = downCount - downs0
+                val ultimoTocco = if (lastTouch == 0L) "mai" else "${now - lastTouch} ms fa"
+                val disegno = if (lastDrawAt == 0L) "mai" else "${now - lastDrawAt} ms fa"
+                AppLog.i(
+                    "Dopo disinstallazione ($esito) +${delayMs} ms: ritardo thread UI ${now - due} ms · " +
+                        "tocchi ricevuti $tocchi (ultimo $ultimoTocco) · ultimo disegno $disegno · " +
+                        "finestra ${if (hasWindowFocus()) "con" else "senza"} focus · ${lifecycle.currentState} · " +
+                        vm.uninstallStateDump()
+                )
+            }, due)
+        }
+    }
+
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) downCount++
         lastTouch = android.os.SystemClock.uptimeMillis()
         touching = ev.actionMasked != android.view.MotionEvent.ACTION_UP && ev.actionMasked != android.view.MotionEvent.ACTION_CANCEL
         return super.dispatchTouchEvent(ev)

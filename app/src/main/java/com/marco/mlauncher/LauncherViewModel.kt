@@ -3395,6 +3395,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** La Home è tornata dal dialogo di disinstallazione del sistema (non da un'app aperta dall'utente). */
     val uninstallInProgress: Boolean get() = pendingUninstall != null
 
+    /** Stato della Home per il registro dopo una disinstallazione. */
+    fun uninstallStateDump(): String =
+        "in attesa=${pendingUninstall?.pkg ?: "no"}, icone in animazione=${exploding.size}, overlay=$overlay, " +
+            "modifica=$editMode, cartella aperta=${openFolderId != null}, anteprima pagine=$showOverview, " +
+            "ritorno=${(returnP * 100).toInt()}%, elementi=${items.size}, pagina=${currentPage + 1}"
+
     fun beginUninstall(app: AppEntry) {
         pendingUninstall = app
         // menu o trascinamento a metà non devono restare mentre il dialogo di sistema è davanti
