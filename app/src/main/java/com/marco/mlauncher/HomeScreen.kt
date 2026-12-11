@@ -2129,11 +2129,18 @@ internal fun QuickMenu(
                     } else if (app != null) {
                         shortcuts.forEach { sc -> row(sc.label, bmp = sc.icon) { vm.launchShortcut(sc) } }
                         if (vm.settings.homeMode == "drawer") row("Rimuovi", Icons.Default.Close) { vm.removeWidgetItem(item) }
-                        row("Informazioni app", Icons.Default.Info) { host.appInfo(app) }
+                        row("Informazioni app", Icons.Default.Info) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ host.appInfo(app) }, 300)
+                        }
                         row("Modifica", Icons.Default.Edit) { vm.editMode = true }
                         row(if (app.id in vm.locked) "Sblocca" else "Blocca con impronta", Icons.Default.Lock) { vm.toggleLock(app.id) }
                         row("Nascondi", Icons.Default.Lock) { vm.hideApp(app.id) }
-                        if (app.removable) row("Disinstalla", Icons.Default.Delete, danger = true) { host.uninstall(app) }
+                        if (app.removable) row("Disinstalla", Icons.Default.Delete, danger = true) {
+                            // il menu è una finestra a parte: prima lascio che si chiuda del tutto, poi apro il dialogo
+                            // di sistema. Se la Home si ferma mentre quella finestra sta sparendo, può restare
+                            // a intercettare i tocchi fino al passaggio da Recenti.
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ host.uninstall(app) }, 300)
+                        }
                     } else if (item is FolderItem) {
                         row("Rinomina", Icons.Default.Create) {
                             vm.folderAnchor = rect
