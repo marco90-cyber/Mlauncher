@@ -24,6 +24,9 @@ object AppSearch {
     private val tokenRegex = Regex("[a-z0-9]+")
     private val combiningMarksRegex = Regex("\\p{Mn}+")
     private val whitespaceRegex = Regex("\\s+")
+    private val symbolsRegex = Regex("[^a-z0-9]+")
+    // nomi, pacchetti e sinonimi già elaborati: a ogni tasto si ripetono uguali per tutte le app
+    private val normCache = java.util.concurrent.ConcurrentHashMap<String, Norm>()
 
     private val aliasGroups = listOf(
         setOf("sms", "messages", "messaging", "messaggi", "messaggio", "text", "texts"),
@@ -75,6 +78,13 @@ object AppSearch {
     private class Norm(val text: String, val tokens: List<String>, val compact: String, val initials: String)
 
     private fun text(raw: String): Norm {
+        normCache[raw]?.let { return it }
+        // le ricerche digitate si accumulano: ogni tanto si riparte da zero
+        if (normCache.size > 3000) normCache.clear()
+        return build(raw).also { normCache[raw] = it }
+    }
+
+    private fun build(raw: String): Norm {
         val tokens = tokenRegex.findAll(normalize(raw)).map { it.value }.toList()
         return Norm(
             tokens.joinToString(" "),
@@ -226,7 +236,7 @@ object AppSearch {
         return Normalizer.normalize(t, Normalizer.Form.NFKD)
             .replace(combiningMarksRegex, "")
             .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(symbolsRegex, " ")
             .trim()
             .replace(whitespaceRegex, " ")
     }

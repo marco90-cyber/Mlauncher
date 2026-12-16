@@ -78,6 +78,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val SETTINGS_ACTION_ID: String get() = "${ctx.packageName}/$ACTION_PREFIX$SETTINGS_ACTION_SPEC"
     private val pm: PackageManager = ctx.packageManager
     private val sp: SharedPreferences = ctx.getSharedPreferences("mlauncher_state", Context.MODE_PRIVATE)
+    /** Cartelle all'ultimo salvataggio (id -> nome), per scrivere nel registro cosa cambia. */
+    private var loggedFolders: Map<String, String>? = null
     val settings = LauncherSettings(ctx.getSharedPreferences("mlauncher_settings", Context.MODE_PRIVATE))
 
     val widgetMgr: AppWidgetManager = AppWidgetManager.getInstance(ctx)
@@ -1645,6 +1647,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 AppLog.i("Backup automatico salvato")
             } else {
                 AppLog.w("Backup automatico non riuscito: $err")
+                // avviso a schermo, al massimo una volta al giorno (col pulsante sempre)
+                val now = System.currentTimeMillis()
+                if (force || now - sp.getLong("backupWarned", 0L) > 24L * 3600_000L) {
+                    sp.edit().putLong("backupWarned", now).apply()
+                    android.widget.Toast.makeText(ctx, "Backup non riuscito: $err", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -1656,11 +1664,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val rootId = android.provider.DocumentsContract.getTreeDocumentId(tree)
             val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
             val name = "MLauncher-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.ITALY).format(java.util.Date()) + ".json"
-            val doc = android.provider.DocumentsContract.createDocument(cr, parent, "application/json", name)
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
+            // un secondo backup nello stesso minuto sovrascrive il primo: i doppioni facevano cancellare quelli vecchi
+            var same: Uri? = null
+            cr.query(
+                children,
+                arrayOf(
+                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                ),
+                null, null, null
+            )?.use { c ->
+                while (same == null && c.moveToNext()) {
+                    if (c.getString(1) == name) same = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+                }
+            }
+            val doc = same ?: android.provider.DocumentsContract.createDocument(cr, parent, "application/json", name)
                 ?: return "impossibile creare il file"
             cr.openOutputStream(doc, "wt")?.use { it.write(json.toByteArray()) } ?: return "impossibile scrivere"
             // pulizia: tengo solo gli ultimi [keep]
-            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
             val found = ArrayList<Pair<String, String>>()
             cr.query(
                 children,
@@ -2224,13 +2246,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return false
         }
         pageCount = sp.getInt(lk("pages"), 1).coerceAtLeast(1)
+        logFolderChanges()
         sp.getStringSet("hidden", null)?.let { hidden.addAll(it) }
         sp.getStringSet("lockedApps", null)?.let { locked.clear(); locked.addAll(it) }
         return true
     }
 
+    /** Scrive nel registro le cartelle create, rinominate o sparite, e da quale funzione è partito il salvataggio. */
+    private fun logFolderChanges() {
+        val now = items.filterIsInstance<FolderItem>().associate { it.folderId to it.name }
+        val before = loggedFolders
+        loggedFolders = now
+        if (before == null) {
+            if (now.isNotEmpty()) AppLog.i("Cartelle in Home: " + now.values.joinToString(", "))
+            return
+        }
+        val changes = ArrayList<String>()
+        for ((id, name) in now) {
+            val old = before[id]
+            if (old == null) changes.add("creata «$name»")
+            else if (old != name) changes.add("rinominata «$old» in «$name»")
+        }
+        for ((id, name) in before) if (id !in now) changes.add("sparita «$name»")
+        if (changes.isEmpty()) return
+        val from = Throwable().stackTrace
+            .filter { it.className.startsWith("com.marco.mlauncher") && it.methodName != "logFolderChanges" && it.methodName != "saveLayout" }
+            .take(4).joinToString(" < ") { "${it.methodName}:${it.lineNumber}" }
+        AppLog.i("Cartelle cambiate: ${changes.joinToString(", ")} (da $from)")
+    }
+
     private fun saveLayout() {
         if (dryRun) return
+        logFolderChanges()
         if (layoutLand) {
             // in orizzontale si modifica la disposizione unica (quella verticale), nel posto corrispondente
             writeBackToMaster()
@@ -3076,6 +3123,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val oldMode = settings.homeMode
         // stessa modalità toccata di nuovo: non c'è niente da cambiare (prima rifaceva la Home da capo)
         if (key == "homeMode" && value == oldMode) return
+        // anche queste rifanno la Home: ritoccare la scelta già attiva cancellava le cartelle fatte a mano
+        if (key == "homeOrder" && value == settings.homeOrder) return
+        if (key == "autoFolders" && value == settings.autoFolders) return
+        if (key == "smartMode" && value == settings.smartMode) return
         settings.set(key, value)
         when (key) {
             "homeMode" -> {
