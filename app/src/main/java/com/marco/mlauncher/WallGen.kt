@@ -9,6 +9,11 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -159,6 +164,12 @@ fun applyWallFx(src: Bitmap, fx: WallFx): Bitmap {
 // =====================================================================
 
 val GEN_STYLES = listOf(
+    "solid" to "Tinta unita",
+    "silhouette" to "Silhouette",
+    "doodle" to "Doodle",
+    "iconpat" to "Icone",
+    "seamless" to "Seamless",
+    "allover" to "All-over",
     "aurora" to "Aurora",
     "mesh" to "Mesh",
     "waves" to "Onde",
@@ -209,13 +220,22 @@ data class GenWall(
     val bright: Float = 0f,
     val sat: Float = 0f,
     val vignette: Float = 0f,
-    val blur: Float = 0f
+    val blur: Float = 0f,
+    /** forme dei motivi: "leaf", "star"... o "c:<id>" per le tue; vuoto = tutte quelle incluse */
+    val shapes: List<String> = emptyList(),
+    /** sfondo sfumato dal primo al secondo colore (tinta unita e motivi) */
+    val bgGrad: Boolean = false,
+    /** colore degli oggetti: "auto", "tone", "palette" o "contrast" */
+    val objMode: String = "auto",
+    /** grandezza degli oggetti dei motivi */
+    val size: Float = 0.5f
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("n", name).put("st", style)
         .put("cols", JSONArray(colors)).put("src", source).put("seed", seed)
         .put("soft", soft.toDouble()).put("gr", grain.toDouble()).put("dk", dark)
         .put("ang", angle.toDouble()).put("den", density.toDouble()).put("br", bright.toDouble())
         .put("sat", sat.toDouble()).put("vig", vignette.toDouble()).put("bl", blur.toDouble())
+        .put("shp", JSONArray(shapes)).put("bgg", bgGrad).put("om", objMode).put("sz", size.toDouble())
 
     companion object {
         fun fromJson(o: JSONObject): GenWall {
@@ -228,7 +248,9 @@ data class GenWall(
                 cols.take(4), o.optString("src", "mine"),
                 o.optInt("seed", 1), o.optDouble("soft", 0.5).toFloat(), o.optDouble("gr", 0.0).toFloat(), o.optBoolean("dk", true),
                 o.optDouble("ang", 0.3).toFloat(), o.optDouble("den", 0.5).toFloat(), o.optDouble("br", 0.0).toFloat(),
-                o.optDouble("sat", 0.0).toFloat(), o.optDouble("vig", 0.0).toFloat(), o.optDouble("bl", 0.0).toFloat()
+                o.optDouble("sat", 0.0).toFloat(), o.optDouble("vig", 0.0).toFloat(), o.optDouble("bl", 0.0).toFloat(),
+                o.optJSONArray("shp")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+                o.optBoolean("bgg", false), o.optString("om", "auto"), o.optDouble("sz", 0.5).toFloat()
             )
         }
 
@@ -262,7 +284,7 @@ fun randomGen(id: String, name: String): GenWall {
     val pal = GEN_PALETTES[r.nextInt(GEN_PALETTES.size)].second
     val n = 2 + r.nextInt(3)
     return GenWall(
-        id, name, GEN_STYLES[r.nextInt(GEN_STYLES.size)].first, pal.shuffled(r).take(n), "mine",
+        id, name, GEN_STYLES.filter { it.first != "solid" }.let { l -> l[r.nextInt(l.size)].first }, pal.shuffled(r).take(n), "mine",
         1 + r.nextInt(1_000_000), 0.3f + r.nextFloat() * 0.6f, if (r.nextBoolean()) 0.25f else 0f, r.nextBoolean(),
         r.nextFloat(), 0.3f + r.nextFloat() * 0.5f
     )
@@ -484,6 +506,7 @@ fun genWall(g: GenWall, w: Int, h: Int): Bitmap {
             p.shader = LinearGradient(0f, 0f, dx, dy, list, stops, Shader.TileMode.MIRROR)
             c.drawRect(full, p)
         }
+        "solid", "silhouette", "doodle", "iconpat", "seamless", "allover" -> drawPatternStyle(g, c, w, h)
         else -> {
             // aurora: grandi macchie sfumate
             base()
@@ -541,17 +564,80 @@ fun WallGenerator(vm: LauncherViewModel, start: GenWall) {
     var tab by remember { mutableStateOf(0) }
     BackHandler { vm.genEdit = null }
     val (tw, th) = vm.wallTarget()
+    val scope = rememberCoroutineScope()
+    fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+    // preset: si salva in un file e si rilegge (le tue forme viaggiano dentro il file)
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val json = WallShapes.exportPreset(g)
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    try {
+                        ctx.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                        true
+                    } catch (e: Throwable) {
+                        AppLog.e("Preset sfondo non salvato", e)
+                        false
+                    }
+                }
+                toast(if (ok) "Preset salvato" else "Non sono riuscito a salvare il preset")
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val got = withContext(Dispatchers.IO) {
+                    try {
+                        ctx.contentResolver.openInputStream(uri)?.use { WallShapes.importPreset(String(it.readBytes())) }
+                    } catch (e: Throwable) {
+                        null
+                    }
+                }
+                if (got != null) {
+                    g = got.copy(id = g.id)
+                    toast("Preset caricato")
+                } else toast("Questo file non è un preset di sfondo")
+            }
+        }
+    }
+    fun saveToGallery() {
+        val snap = g
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val bm = genWall(snap, tw, th)
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "MLauncher-sfondo-${System.currentTimeMillis()}.png")
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MLauncher")
+                    }
+                    val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri == null) false
+                    else {
+                        ctx.contentResolver.openOutputStream(uri)?.use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        true
+                    }
+                } catch (e: Throwable) {
+                    AppLog.e("Sfondo non salvato in galleria", e)
+                    false
+                }
+            }
+            toast(if (ok) "Sfondo salvato in Immagini/MLauncher" else "Non sono riuscito a salvarlo")
+        }
+    }
     val ratio = tw.toFloat() / th
     val pw = 320
     val ph = (pw / ratio).toInt().coerceAtLeast(320)
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(g) {
+    val shapesVer = WallShapes.version
+    LaunchedEffect(g, shapesVer) {
         preview = withContext(Dispatchers.Default) { genWall(g, pw, ph).asImageBitmap() }
     }
     // miniature degli stili con i colori scelti
     var thumbs by remember { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
     val thumbKey = g.copy(id = "", name = "", style = "", soft = 0.5f, grain = 0f, vignette = 0f, blur = 0f)
-    LaunchedEffect(thumbKey) {
+    LaunchedEffect(thumbKey, shapesVer) {
         thumbs = withContext(Dispatchers.Default) {
             GEN_STYLES.associate { (k, _) -> k to genWall(thumbKey.copy(style = k), 64, 128).asImageBitmap() }
         }
@@ -614,7 +700,7 @@ fun WallGenerator(vm: LauncherViewModel, start: GenWall) {
                 }
             }
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab, containerColor = cs.surface) {
-                listOf("Stile", "Colori", "Forma", "Luce", "Effetti").forEachIndexed { i, l ->
+                listOf("Stile", "Colori", "Motivo", "Forma", "Luce", "Effetti").forEachIndexed { i, l ->
                     androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { Text(l, maxLines = 1) })
                 }
             }
@@ -680,16 +766,17 @@ fun WallGenerator(vm: LauncherViewModel, start: GenWall) {
                             }
                         }
                     }
-                    2 -> {
+                    2 -> PatternTab(g) { g = it }
+                    3 -> {
                         GenSlider("Morbidezza", g.soft) { g = g.copy(soft = it) }
                         GenSlider("Quantità", g.density) { g = g.copy(density = it) }
                         GenSlider("Direzione", g.angle) { g = g.copy(angle = it) }
                         Text(
-                            "Quantità: quante bolle, onde, cerchi, raggi, poligoni, colline o strisce. Direzione: gradiente, strisce e raggi.",
+                            "Quantità: quante bolle, onde, cerchi, raggi, poligoni, colline, strisce o forme dei motivi. Direzione: gradiente, strisce, raggi e sfondo sfumato.",
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
                         )
                     }
-                    3 -> {
+                    4 -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                             FilterChip(selected = !g.dark, onClick = { g = g.copy(dark = false) }, label = { Text("Chiaro") })
                             FilterChip(selected = g.dark, onClick = { g = g.copy(dark = true) }, label = { Text("Scuro") })
@@ -701,6 +788,12 @@ fun WallGenerator(vm: LauncherViewModel, start: GenWall) {
                         GenSlider("Grana", g.grain) { g = g.copy(grain = it) }
                         GenSlider("Vignettatura", g.vignette) { g = g.copy(vignette = it) }
                         GenSlider("Sfocatura", g.blur) { g = g.copy(blur = it) }
+                        Text("Gallery e preset", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { saveToGallery() }, modifier = Modifier.weight(1f)) { Text("In galleria", maxLines = 1) }
+                            OutlinedButton(onClick = { exportLauncher.launch("preset-sfondo.json") }, modifier = Modifier.weight(1f)) { Text("Esporta", maxLines = 1) }
+                            OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Importa", maxLines = 1) }
+                        }
                     }
                 }
             }
@@ -721,6 +814,163 @@ fun WallGenerator(vm: LauncherViewModel, start: GenWall) {
             g = g.copy(colors = g.colors.toMutableList().also { if (pickIdx < it.size) it[pickIdx] = picked }, source = "mine")
             pickIdx = -1
         }
+    }
+}
+
+/** Scheda "Motivo": sfondo a tinta o sfumato, colore e grandezza degli oggetti, forme incluse e forme tue. */
+@Composable
+private fun PatternTab(g: GenWall, onG: (GenWall) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var customs by remember { mutableStateOf(WallShapes.list()) }
+    var textDialog by remember { mutableStateOf(false) }
+    var txt by remember { mutableStateOf("") }
+    val thumbColor = cs.onSurface.toArgb()
+    val builtinThumbs = remember(thumbColor) { WALL_SHAPES.associate { it.key to shapeThumb(it.key, 96, thumbColor).asImageBitmap() } }
+    val customThumbs = remember(customs, thumbColor) { customs.associate { it.id to shapeThumb("c:" + it.id, 96, thumbColor).asImageBitmap() } }
+    val isPattern = g.style in PATTERN_STYLES
+
+    fun addKey(key: String) {
+        val base = if (g.shapes.isEmpty()) WALL_SHAPES.map { it.key } else g.shapes
+        onG(g.copy(shapes = if (key in base) base else base + key))
+    }
+    fun toggle(key: String) {
+        val base = if (g.shapes.isEmpty()) WALL_SHAPES.map { it.key } else g.shapes
+        val next = if (key in base) base - key else base + key
+        if (next.isNotEmpty()) onG(g.copy(shapes = next))
+    }
+    fun selected(key: String) = if (g.shapes.isEmpty()) !key.startsWith("c:") else key in g.shapes
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val id = withContext(Dispatchers.IO) { WallShapes.addImage(ctx, uri) }
+            if (id != null) {
+                customs = WallShapes.list()
+                addKey("c:$id")
+            } else android.widget.Toast.makeText(ctx, "Immagine non letta", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Text("Sfondo", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        FilterChip(selected = !g.bgGrad, onClick = { onG(g.copy(bgGrad = false)) }, label = { Text("Tinta unita") })
+        FilterChip(
+            selected = g.bgGrad,
+            onClick = {
+                val cols = if (g.colors.size >= 2) g.colors else g.colors + shiftL(g.colors.firstOrNull() ?: 0xFF3A7BFF.toInt(), 0.2f)
+                onG(g.copy(bgGrad = true, colors = cols))
+            },
+            label = { Text("Sfumato") }
+        )
+    }
+    Text(
+        "Il colore 1 è lo sfondo. Se è sfumato il colore 2 è dove finisce; gli altri colori sono per gli oggetti. Si cambiano nella scheda Colori.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+    )
+    if (!isPattern) {
+        Text(
+            "Per usare le forme scegli lo stile Silhouette, Doodle, Icone, Seamless o All-over.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)
+        )
+        return
+    }
+    Spacer(Modifier.height(8.dp))
+    GenSlider("Dimensione", g.size) { onG(g.copy(size = it)) }
+    Text("Colore degli oggetti", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("auto" to "Automatico", "tone" to "Tono su tono", "palette" to "Colori", "contrast" to "Contrasto").forEach { (k, l) ->
+            FilterChip(selected = g.objMode == k, onClick = { onG(g.copy(objMode = k)) }, label = { Text(l, maxLines = 1) })
+        }
+    }
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Forme", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.weight(1f))
+        TextButton(onClick = { onG(g.copy(shapes = emptyList())) }) { Text("Tutte quelle incluse") }
+    }
+    SHAPE_CATS.forEach { cat ->
+        Text(cat, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WALL_SHAPES.filter { it.cat == cat }.forEach { sd ->
+                val on = selected(sd.key)
+                Box(
+                    Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+                        .border(if (on) 3.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(14.dp))
+                        .background(cs.surfaceContainer)
+                        .clickable { toggle(sd.key) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    builtinThumbs[sd.key]?.let { androidx.compose.foundation.Image(it, contentDescription = sd.label, modifier = Modifier.size(40.dp)) }
+                }
+            }
+        }
+    }
+    Text("Le mie forme", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        OutlinedButton(onClick = { pickImage.launch("image/*") }) { Text("+ Immagine", maxLines = 1) }
+        OutlinedButton(onClick = { txt = ""; textDialog = true }) { Text("+ Emoji o testo", maxLines = 1) }
+    }
+    if (customs.isEmpty()) {
+        Text(
+            "Aggiungi una foto o un PNG dalla galleria, oppure scrivi un'emoji o una parola. Le foto senza trasparenza perdono lo sfondo e diventano sagome.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+        )
+    }
+    customs.forEach { s ->
+        val key = "c:" + s.id
+        val on = selected(key)
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
+                    .border(if (on) 3.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(14.dp))
+                    .background(cs.surfaceContainer)
+                    .clickable { toggle(key) },
+                contentAlignment = Alignment.Center
+            ) {
+                customThumbs[s.id]?.let { androidx.compose.foundation.Image(it, contentDescription = null, modifier = Modifier.size(36.dp)) }
+            }
+            Text(
+                if (s.kind == "txt") s.value else "Immagine",
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+            )
+            if (s.kind == "img" || WallShapes.isEmoji(s.value)) {
+                Text("Sagoma", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Switch(
+                    checked = s.tint,
+                    onCheckedChange = { WallShapes.setTint(s.id, it); customs = WallShapes.list() },
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
+            TextButton(onClick = {
+                WallShapes.remove(s.id)
+                customs = WallShapes.list()
+                if (g.shapes.contains(key)) onG(g.copy(shapes = g.shapes - key))
+            }) { Text("Elimina") }
+        }
+    }
+    if (textDialog) {
+        AlertDialog(
+            onDismissRequest = { textDialog = false },
+            title = { Text("Emoji o testo") },
+            text = {
+                OutlinedTextField(
+                    value = txt, onValueChange = { txt = it.take(12) }, singleLine = true,
+                    label = { Text("Per esempio 🐱 o Ciao") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = WallShapes.addText(txt)
+                    textDialog = false
+                    if (id != null) {
+                        customs = WallShapes.list()
+                        addKey("c:$id")
+                    }
+                }) { Text("Aggiungi") }
+            },
+            dismissButton = { TextButton(onClick = { textDialog = false }) { Text("Annulla") } }
+        )
     }
 }
 
