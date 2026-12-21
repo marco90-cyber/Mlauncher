@@ -67,7 +67,7 @@ private fun starPath(n: Int, outer: Float, inner: Float): Path = Path().apply {
 
 private fun cw(f: Path.() -> Unit): Path = Path().apply(f)
 
-val WALL_SHAPES: List<ShapeDef> = listOf(
+private val BASE_SHAPES: List<ShapeDef> = listOf(
     // ---- Natura
     ShapeDef("leaf", "Natura", "Foglia") {
         cw {
@@ -249,6 +249,46 @@ val WALL_SHAPES: List<ShapeDef> = listOf(
     }
 )
 
+/** Forme in più, lette da assets/wallshapes.json (Phosphor Icons e Game-icons.net): si caricano all'avvio. */
+@Volatile
+private var extraShapes: List<ShapeDef> = emptyList()
+
+/** Tutte le forme incluse: quelle disegnate a mano più quelle delle raccolte. */
+val WALL_SHAPES: List<ShapeDef> get() = BASE_SHAPES + extraShapes
+
+/** Tracciato SVG portato nel quadrato da -1 a 1, centrato. */
+private fun extraPath(d: String): Path {
+    return try {
+        val p = androidx.core.graphics.PathParser.createPathFromPathData(d) ?: return Path()
+        val b = RectF()
+        p.computeBounds(b, true)
+        val k = 1.9f / max(max(b.width(), b.height()), 0.001f)
+        val m = Matrix()
+        m.postTranslate(-b.centerX(), -b.centerY())
+        m.postScale(k, k)
+        p.transform(m)
+        p
+    } catch (e: Throwable) {
+        Path()
+    }
+}
+
+private fun loadExtraShapes(ctx: Context): List<ShapeDef> = try {
+    val arr = JSONArray(ctx.assets.open("wallshapes.json").bufferedReader().use { it.readText() })
+    (0 until arr.length()).map {
+        val o = arr.getJSONObject(it)
+        val d = o.getString("d")
+        ShapeDef(o.getString("k"), o.getString("c"), o.getString("k").substringAfter(':')) { extraPath(d) }
+    }
+} catch (e: Throwable) {
+    AppLog.e("Forme extra non caricate", e)
+    emptyList()
+}
+
+/** I crediti da mostrare nell'app (licenza CC BY 3.0 di Game-icons.net e MIT di Phosphor). */
+const val WALL_SHAPES_CREDITS =
+    "Alcune forme: Game-icons.net (Lorc, Delapouite, Caro Asercion, Skoll), licenza CC BY 3.0; Phosphor Icons, licenza MIT."
+
 private val shapePaths = HashMap<String, Path>()
 
 private fun shapePath(key: String): Path? = synchronized(shapePaths) {
@@ -271,6 +311,7 @@ object WallShapes {
     fun init(ctx: Context) {
         if (dir == null) {
             dir = File(ctx.filesDir, "wallshapes").also { it.mkdirs() }
+            extraShapes = loadExtraShapes(ctx)
         }
     }
 

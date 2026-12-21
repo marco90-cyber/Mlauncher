@@ -827,7 +827,10 @@ private fun PatternTab(g: GenWall, onG: (GenWall) -> Unit) {
     var textDialog by remember { mutableStateOf(false) }
     var txt by remember { mutableStateOf("") }
     val thumbColor = cs.onSurface.toArgb()
-    val builtinThumbs = remember(thumbColor) { WALL_SHAPES.associate { it.key to shapeThumb(it.key, 96, thumbColor).asImageBitmap() } }
+    // le miniature si disegnano in background: sono più di cento
+    val builtinThumbs by androidx.compose.runtime.produceState<Map<String, ImageBitmap>>(emptyMap(), thumbColor) {
+        value = withContext(Dispatchers.Default) { WALL_SHAPES.associate { it.key to shapeThumb(it.key, 96, thumbColor).asImageBitmap() } }
+    }
     val customThumbs = remember(customs, thumbColor) { customs.associate { it.id to shapeThumb("c:" + it.id, 96, thumbColor).asImageBitmap() } }
     val isPattern = g.style in PATTERN_STYLES
 
@@ -836,7 +839,12 @@ private fun PatternTab(g: GenWall, onG: (GenWall) -> Unit) {
         onG(g.copy(shapes = if (key in base) base else base + key))
     }
     fun toggle(key: String) {
-        val base = if (g.shapes.isEmpty()) WALL_SHAPES.map { it.key } else g.shapes
+        // con "tutte" attive, il primo tocco sceglie solo quella forma
+        if (g.shapes.isEmpty()) {
+            onG(g.copy(shapes = listOf(key)))
+            return
+        }
+        val base = g.shapes
         val next = if (key in base) base - key else base + key
         if (next.isNotEmpty()) onG(g.copy(shapes = next))
     }
@@ -887,6 +895,9 @@ private fun PatternTab(g: GenWall, onG: (GenWall) -> Unit) {
         Text("Forme", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.weight(1f))
         TextButton(onClick = { onG(g.copy(shapes = emptyList())) }) { Text("Tutte quelle incluse") }
     }
+    if (g.shapes.isEmpty()) {
+        Text("Ora si usano tutte le forme. Tocca una forma per usare solo quella, poi aggiungi le altre.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
     SHAPE_CATS.forEach { cat ->
         Text(cat, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -904,6 +915,7 @@ private fun PatternTab(g: GenWall, onG: (GenWall) -> Unit) {
             }
         }
     }
+    Text(WALL_SHAPES_CREDITS, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
     Text("Le mie forme", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
         OutlinedButton(onClick = { pickImage.launch("image/*") }) { Text("+ Immagine", maxLines = 1) }
