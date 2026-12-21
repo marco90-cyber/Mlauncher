@@ -166,10 +166,13 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
         val handoffHere = shown != null && vm.drawerDrag?.fromFolder == shown.folderId
         if (shown != null && (folder != null || animating || handoffHere || pre != null)) {
             var name by remember(shown.folderId) { mutableStateOf(shown.name) }
-            val nameRef = rememberUpdatedState(name)
+            // un contenitore per ogni cartella: passando da una cartella all'altra senza chiudere (la nuova si prepara
+            // mentre la vecchia si chiude) l'uscita della prima deve usare il SUO nome, non quello della seconda
+            val nameRef = remember(shown.folderId) { arrayOf(shown.name) }
+            nameRef[0] = name
             val folderId = shown.folderId
             DisposableEffect(folderId) {
-                onDispose { vm.renameFolder(folderId, nameRef.value) }
+                onDispose { vm.renameFolder(folderId, nameRef[0]) }
             }
             val focusManager = LocalFocusManager.current
             val haptic = LocalHapticFeedback.current
