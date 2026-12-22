@@ -1795,7 +1795,8 @@ private fun WidgetCell(
     val iconBase = if (ws.showLabels) minOf(cellW * 0.62f, cellH * (if (ws.labelTwoLines) 0.42f else 0.50f)) else minOf(cellW * 0.82f, cellH * 0.72f)
     val iconDp = minOf(iconBase * ws.iconScale, 96.dp)
     val padH = if (ws.widgetAlign) ((cellW - iconDp) / 2).coerceAtLeast(5.dp) else 5.dp
-    val padV = if (ws.widgetAlign) minOf(padH, cellH / 4).coerceAtLeast(5.dp) else 5.dp
+    // l'allineamento stringe solo i lati: l'altezza resta tutta al widget (correzione da ARK-launcher)
+    val padV = 5.dp
     Box(
         modifier
             .returnItem(vm, item)

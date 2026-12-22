@@ -1020,11 +1020,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return set.map { it.key to it.value }
     }
 
+    // il pacchetto letto resta in memoria finché non cambia (idea da ARK-launcher): prima si rileggeva
+    // a ogni aggiornamento di un'app
+    private var packCache: Pair<Long, IconPackData>? = null
+
+    /** La lettura è fallita: la cache delle icone non va considerata buona, al prossimo avvio si ricarica. */
+    @Volatile private var packFailed = false
+
+    @Synchronized
     private fun loadIconPack(name: String): IconPackData? {
-        if (name.isEmpty()) return null
+        if (name.isEmpty()) {
+            packCache = null
+            packFailed = false
+            return null
+        }
+        val time = pkgTime(name)
+        packCache?.let { (t, p) -> if (p.packName == name && t == time) return p }
         val t0 = System.currentTimeMillis()
-        val r = loadIconPackRaw(name)
+        // un secondo tentativo: la lettura può fallire mentre il pacchetto si sta aggiornando
+        val r = loadIconPackRaw(name) ?: run { Thread.sleep(300); loadIconPackRaw(name) }
         Perf.time("Lettura del pacchetto di icone", System.currentTimeMillis() - t0, slowMs = 800, detail = name)
+        packCache = r?.let { time to it }
+        // un pacchetto disinstallato non è un errore da ritentare a ogni avvio
+        // resta segnato fino a un ricaricamento completo riuscito (refreshAll)
+        if (r == null && time != -1L) {
+            packFailed = true
+            AppLog.w("Pacchetto di icone non letto: $name")
+        }
         return r
     }
 
@@ -1220,7 +1242,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         val times = JSONObject()
                         list.map { it.pkg }.distinct().forEach { times.put(it, pkgTime(it)) }
                         java.io.File(dir, "index.json").writeText(
-                            JSONObject().put("v", 2).put("pack", pack).put("packU", if (pack.isEmpty()) 0L else pkgTime(pack))
+                            JSONObject().put("v", 2).put("pack", pack).put("packU", if (pack.isEmpty() || packFailed) 0L else pkgTime(pack))
                                 .put("pkgs", times).put("apps", arr).toString()
                         )
                         AppLog.i("Cache delle icone salvata: $written icone riscritte su ${list.size} app in ${System.currentTimeMillis() - t0} ms")
@@ -1429,6 +1451,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 try { smart.prepare(); smartReady = true } catch (e: Exception) { AppLog.e("Categorie non pronte", e) }
                 val pack = loadIconPack(packName)
                 iconPacks = findIconPacks()
+                if (pack != null) packFailed = false
                 queryApps(null, pack)
             }
             val map = HashMap<String, AppEntry>()
