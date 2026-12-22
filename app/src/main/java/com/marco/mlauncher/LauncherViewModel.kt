@@ -2224,17 +2224,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     internal fun decodeItems(arr: JSONArray, skipExt: Boolean): List<HomeItem> = LayoutCodec.decode(arr, skipExt)
 
     private fun loadLayout(): Boolean {
-        val s = sp.getString(lk("layout"), null) ?: return false
-        try {
-            items.addAll(decodeItems(JSONArray(s), false))
-        } catch (e: Exception) {
-            items.clear()
-            return false
-        }
-        pageCount = sp.getInt(lk("pages"), 1).coerceAtLeast(1)
-        logFolderChanges()
+        // prima di tutto: app nascoste e bloccate valgono anche se la disposizione non si legge
         sp.getStringSet("hidden", null)?.let { hidden.addAll(it) }
         sp.getStringSet("lockedApps", null)?.let { locked.clear(); locked.addAll(it) }
+        val s = sp.getString(lk("layout"), null) ?: return false
+        val (read, bad) = LayoutCodec.decodeTolerant(s)
+        if (bad != 0) {
+            // copia dell'originale, prima che un salvataggio lo sovrascriva
+            sp.edit().putString("layoutBroken", s).apply()
+            AppLog.e("Disposizione in parte illeggibile (${if (bad < 0) "tutta" else "$bad elementi"}): copia salvata", IllegalStateException("layout"))
+        }
+        if (read.isEmpty() && bad != 0) return false
+        items.addAll(read)
+        pageCount = sp.getInt(lk("pages"), 1).coerceAtLeast(1)
+        logFolderChanges()
         return true
     }
 
@@ -2339,6 +2342,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         o.put("layout", JSONArray(sp.getString("layout", "[]")))
         o.put("pages", sp.getInt("pages", 1))
         o.put("hidden", JSONArray(hidden.toList()))
+        o.put("locked", JSONArray(locked.toList()))
         o.put("notes", JSONObject().apply { notes.forEach { (k, n) -> put(k, JSONObject().put("t", n.text).put("c", n.color).put("s", n.size)) } })
         o.put("settings", settings.dump())
         try {
@@ -2400,6 +2404,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return out to lost
     }
 
+    /** Pagina dei feed da un backup: stessi controlli della Home sui widget delle altre app. Restituisce i persi. */
+    private fun restoreMinus(a: JSONArray): Int {
+        var lost = 0
+        val keep = JSONArray()
+        for (i in 0 until a.length()) {
+            val m = a.getJSONObject(i)
+            val r = reviveRef(WidgetRef(m.getString("k"), m.optInt("w", -1), m.optString("p", "")))
+            if (r == null) lost++ else keep.put(JSONObject(m.toString()).put("w", r.widgetId))
+        }
+        settings.set("minusWidgets", keep.toString())
+        loadMinus()
+        return lost
+    }
+
     /**
      * Ripristina solo la disposizione (va bene anche un backup completo: le impostazioni restano quelle attuali).
      * Restituisce quanti widget di altre app non è stato possibile rimettere, oppure -1 se il file non è valido.
@@ -2416,17 +2434,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val e = sp.edit().remove("layout_l").remove("pages_l")
             clearStashes(e)
             e.apply()
-            o.optJSONArray("minus")?.let { a ->
-                // pagina dei feed: stessi controlli sui widget delle altre app
-                val keep = JSONArray()
-                for (i in 0 until a.length()) {
-                    val m = a.getJSONObject(i)
-                    val r = reviveRef(WidgetRef(m.getString("k"), m.optInt("w", -1), m.optString("p", "")))
-                    if (r == null) lost++ else keep.put(JSONObject(m.toString()).put("w", r.widgetId))
-                }
-                settings.set("minusWidgets", keep.toString())
-                loadMinus()
-            }
+            o.optJSONArray("minus")?.let { lost += restoreMinus(it) }
             o.optJSONObject("notes")?.let { no ->
                 for (k in no.keys()) no.optJSONObject(k)?.let { n ->
                     saveNote(k, NoteData(n.optString("t"), n.optString("c", "yellow"), n.optInt("s", 15)))
@@ -2446,13 +2454,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun restoreBackup(text: String): Boolean {
+    /** Restituisce quanti widget di altre app non è stato possibile rimettere, oppure -1 se il file non è valido. */
+    fun restoreBackup(text: String): Int {
         return try {
             val o = JSONObject(text)
-            val list = decodeItems(o.getJSONArray("layout"), true)
+            val decoded = decodeItems(o.getJSONArray("layout"), false)
             val packBefore = settings.iconPack
+            val (list, lostHome) = reviveItems(decoded)
+            var lost = lostHome
             settings.load(o.getJSONObject("settings"))
-            loadMinus()
+            lost += restoreMinus(JSONArray(settings.minusWidgets.ifBlank { "[]" }))
             o.optString("myThemeName").takeIf { it.isNotBlank() }?.let { renameMyTheme(it) }
             o.optJSONObject("myTheme")?.let { MyTheme.sanitize(it) }?.let {
                 sp.edit().putString("myTheme", it.toString()).apply()
@@ -2473,17 +2484,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             hidden.clear()
             val h = o.optJSONArray("hidden")
             if (h != null) for (i in 0 until h.length()) hidden.add(h.getString(i))
+            // i blocchi si aggiungono a quelli attuali: un ripristino non deve sbloccare app
+            o.optJSONArray("locked")?.let { l ->
+                for (i in 0 until l.length()) l.getString(i).let { if (it !in locked) locked.add(it) }
+                sp.edit().putStringSet("lockedApps", HashSet(locked)).apply()
+            }
             hasLayout = true
             saveLayout()
             if (settings.actualLand) swapTo(true)
             // le icone vanno ricaricate solo se il backup porta un altro pacchetto di icone
             if (loaded && settings.iconPack == packBefore) reconcile() else refresh(null)
-            AppLog.i("Backup ripristinato")
+            AppLog.i("Backup ripristinato" + if (lost > 0) " ($lost widget non disponibili)" else "")
             if (showWelcome) finishWelcome()
-            true
+            lost
         } catch (e: Exception) {
             AppLog.e("Ripristino del backup non riuscito", e)
-            false
+            -1
         }
     }
 

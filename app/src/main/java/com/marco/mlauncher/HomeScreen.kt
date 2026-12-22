@@ -129,6 +129,8 @@ import kotlin.math.sin
 
 interface Host {
     fun launch(app: AppEntry, bounds: Rect?)
+    /** Chiede impronta o PIN, poi esegue [then] (app bloccate). */
+    fun unlockThen(title: String, then: () -> Unit)
     fun uninstall(app: AppEntry)
     fun appInfo(app: AppEntry)
     fun expandNotifications()
@@ -2126,13 +2128,21 @@ internal fun QuickMenu(
                         row("Rimuovi", Icons.Default.Close) { if (app.isPin) vm.removePin(app, item) else vm.removeWidgetItem(item) }
                         row("Modifica", Icons.Default.Edit) { vm.editMode = true }
                     } else if (app != null) {
-                        shortcuts.forEach { sc -> row(sc.label, bmp = sc.icon) { vm.launchShortcut(sc) } }
+                        shortcuts.forEach { sc ->
+                            row(sc.label, bmp = sc.icon) {
+                                if (app.id in vm.locked) host.unlockThen("Apri ${app.label}") { vm.launchShortcut(sc) }
+                                else vm.launchShortcut(sc)
+                            }
+                        }
                         if (vm.settings.homeMode == "drawer") row("Rimuovi", Icons.Default.Close) { vm.removeWidgetItem(item) }
                         row("Informazioni app", Icons.Default.Info) {
                             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ host.appInfo(app) }, 300)
                         }
                         row("Modifica", Icons.Default.Edit) { vm.editMode = true }
-                        row(if (app.id in vm.locked) "Sblocca" else "Blocca con impronta", Icons.Default.Lock) { vm.toggleLock(app.id) }
+                        row(if (app.id in vm.locked) "Sblocca" else "Blocca con impronta", Icons.Default.Lock) {
+                            if (app.id in vm.locked) host.unlockThen("Sblocca ${app.label}") { vm.toggleLock(app.id) }
+                            else vm.toggleLock(app.id)
+                        }
                         row("Nascondi", Icons.Default.Lock) { vm.hideApp(app.id) }
                         if (app.removable) row("Disinstalla", Icons.Default.Delete, danger = true) {
                             // il menu è una finestra a parte: prima lascio che si chiuda del tutto, poi apro il dialogo

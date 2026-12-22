@@ -1168,7 +1168,9 @@ private fun PageIcons(vm: LauncherViewModel, host: Host) {
                         vm.locked.toList().forEach { id ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(vm.apps[id]?.label ?: id, Modifier.weight(1f))
-                                TextButton(onClick = { vm.toggleLock(id) }) { Text("Sblocca") }
+                                TextButton(onClick = {
+                                    host.unlockThen("Sblocca ${vm.apps[id]?.label ?: id}") { if (id in vm.locked) vm.toggleLock(id) }
+                                }) { Text("Sblocca") }
                             }
                         }
                     }

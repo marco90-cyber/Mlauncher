@@ -68,8 +68,13 @@ class MainActivity : ComponentActivity(), Host {
         if (uri != null) {
             try {
                 val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: ""
-                val ok = vm.restoreBackup(text)
-                Toast.makeText(this, if (ok) "Ripristinato" else "File non valido", Toast.LENGTH_SHORT).show()
+                val lost = vm.restoreBackup(text)
+                val msg = when {
+                    lost < 0 -> "File non valido"
+                    lost > 0 -> "Ripristinato ($lost widget non disponibili)"
+                    else -> "Ripristinato"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 Toast.makeText(this, "Ripristino non riuscito", Toast.LENGTH_SHORT).show()
             }
@@ -812,17 +817,22 @@ class MainActivity : ComponentActivity(), Host {
             return
         }
         if (app.id in vm.locked) {
-            askUnlock(app) { launchChecked(app, bounds) }
+            askUnlock("Apri ${app.label}") { launchChecked(app, bounds) }
             return
         }
         launchChecked(app, bounds)
     }
 
     /** Chiede impronta o PIN del telefono, poi esegue [then]. Se il telefono non ha nessun blocco, apre e basta. */
-    private fun askUnlock(app: AppEntry, then: () -> Unit) {
+    private fun askUnlock(title: String, then: () -> Unit) {
+        // telefono senza blocco schermo: non c'è niente da chiedere
+        if (getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == false) {
+            then()
+            return
+        }
         try {
             val bp = android.hardware.biometrics.BiometricPrompt.Builder(this)
-                .setTitle("Apri ${app.label}")
+                .setTitle(title)
                 .setAllowedAuthenticators(
                     android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                         android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -870,6 +880,8 @@ class MainActivity : ComponentActivity(), Host {
             Toast.makeText(this, "Impossibile aprire ${app.label}", Toast.LENGTH_SHORT).show()
         }
     }
+
+    override fun unlockThen(title: String, then: () -> Unit) = askUnlock(title, then)
 
     override fun uninstall(app: AppEntry) {
         // Il dialogo di sistema parte in un'attività a parte (nuovo task), come l'apertura di una qualsiasi app:

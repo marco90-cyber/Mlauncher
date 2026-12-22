@@ -328,4 +328,12 @@ class LayoutLogicTest {
             assertValid(LayoutLogic.project(res.items, res.pages, port, land), land)
         }
     }
+
+    @Test fun decodeTolerant_skipsOnlyBrokenItems() {
+        val good = """{"t":"app","app":"a/b","page":0,"x":0,"y":0}"""
+        val (items, bad) = LayoutCodec.decodeTolerant("""[$good,{"t":"folder","page":0}]""")
+        org.junit.Assert.assertEquals(1, items.size)
+        org.junit.Assert.assertEquals(1, bad)
+        org.junit.Assert.assertEquals(-1, LayoutCodec.decodeTolerant("rotto").second)
+    }
 }

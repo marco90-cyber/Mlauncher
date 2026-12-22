@@ -207,6 +207,20 @@ object LayoutCodec {
         return arr
     }
 
+    /**
+     * Legge la disposizione salvata saltando i soli elementi rovinati.
+     * Restituisce anche quanti ne ha saltati; -1 = il testo intero è illeggibile.
+     */
+    fun decodeTolerant(text: String): Pair<List<HomeItem>, Int> {
+        val arr = try { JSONArray(text) } catch (e: Exception) { return emptyList<HomeItem>() to -1 }
+        val out = ArrayList<HomeItem>()
+        var bad = 0
+        for (i in 0 until arr.length()) {
+            try { out.addAll(decode(JSONArray().put(arr.getJSONObject(i)), false)) } catch (e: Exception) { bad++ }
+        }
+        return out to bad
+    }
+
     /** [skipExt]: lascia fuori i widget delle altre app (non si possono ricreare da un backup su un altro telefono). */
     fun decode(arr: JSONArray, skipExt: Boolean): List<HomeItem> {
         val out = ArrayList<HomeItem>()
