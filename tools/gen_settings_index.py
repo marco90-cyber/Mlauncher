@@ -1,6 +1,13 @@
 """Rigenera SettingsIndex.kt leggendo le voci di SettingsScreen.kt (uso: gen_index.py <SettingsScreen.kt> [--print])."""
 import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
+# righe condivise da più pagine: le rimetto dove vengono chiamate, così la ricerca le trova in ognuna
+for name in ("ThemedIconRows",):
+    block = re.search(r'^(?:/\*\*[^\n]*\*/\n)?@Composable\nprivate fun %s\(.*?^\}\n' % name, src, re.M | re.S)
+    if block:
+        body = block.group().split("{\n", 1)[1].rsplit("}", 1)[0]
+        src = src.replace(block.group(), "")
+        src = re.sub(r'\b%s\(vm\)\n' % name, lambda m: body, src)
 route = dict(re.findall(r'"(\w+)"(?:, "\w+")? -> (Page\w+)\(', src))
 fn_page = {}
 for k, f in route.items():

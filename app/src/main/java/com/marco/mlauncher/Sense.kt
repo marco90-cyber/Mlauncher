@@ -718,19 +718,7 @@ private fun DrawScope.senseHand(c: Offset, deg: Float, len: Float, back: Float, 
 @Composable
 fun SenseFlipWidget(vm: LauncherViewModel, host: Host, onLongPress: () -> Unit, modifier: Modifier, sample: Boolean = false) {
     val ctx = LocalContext.current
-    var showDetail by remember { mutableStateOf(false) }
-    var showCity by remember { mutableStateOf(false) }
-    if (showDetail) WeatherDetailDialog(vm, onCity = { showDetail = false; showCity = true }) { showDetail = false }
-    if (showCity) CityPickerDialog(vm, host) { showCity = false }
-    LaunchedEffect(vm.weatherReady, sample) {
-        if (!sample && vm.weatherReady) {
-            vm.refreshWeather()
-            while (true) {
-                delay(30 * 60_000L)
-                vm.refreshWeather(true)
-            }
-        }
-    }
+    val weatherUi = rememberWeatherUi(vm, host, sample)
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -777,10 +765,10 @@ fun SenseFlipWidget(vm: LauncherViewModel, host: Host, onLongPress: () -> Unit, 
                     .senseTap(
                         onClick = {
                             if (sample) Unit
-                            else if (!vm.weatherReady) showCity = true
+                            else if (!vm.weatherReady) weatherUi.showCity = true
                             else {
                                 vm.refreshWeather()
-                                showDetail = true
+                                weatherUi.showDetail = true
                             }
                         },
                         onLongClick = onLongPress

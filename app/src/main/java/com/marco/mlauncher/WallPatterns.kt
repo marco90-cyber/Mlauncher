@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Random
 import kotlin.math.PI
@@ -740,11 +739,4 @@ fun shapeThumb(key: String, size: Int, color: Int): Bitmap {
     val set = ShapeSet(listOf(key), WallShapes.list().associateBy { "c:" + it.id })
     drawShape(Canvas(bm), set, key, size / 2f, size / 2f, size * 0.42f, 0f, color, 0f, true)
     return bm
-}
-
-/** I bytes PNG di una bitmap (per l'esportazione in galleria). */
-fun pngBytes(b: Bitmap): ByteArray {
-    val o = ByteArrayOutputStream()
-    b.compress(Bitmap.CompressFormat.PNG, 100, o)
-    return o.toByteArray()
 }

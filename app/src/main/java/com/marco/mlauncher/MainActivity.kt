@@ -922,15 +922,6 @@ class MainActivity : ComponentActivity(), Host {
         }
     }
 
-    override fun pickWallpaper() {
-        try {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Sfondo"))
-        } catch (e: Exception) {
-            AppLog.quiet("scelta dello sfondo di sistema", e)
-            // niente
-        }
-    }
-
     override fun requestLocation() {
         locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
     }

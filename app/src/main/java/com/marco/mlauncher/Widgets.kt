@@ -532,6 +532,30 @@ fun WeatherIcon(code: Int, isDay: Boolean, modifier: Modifier) {
     }
 }
 
+/** Finestre aperte da un widget meteo. */
+class WeatherUiState {
+    var showDetail by mutableStateOf(false)
+    var showCity by mutableStateOf(false)
+}
+
+/** Parte comune dei widget meteo: finestre di dettaglio e città, aggiornamento ogni 30 minuti. */
+@Composable
+fun rememberWeatherUi(vm: LauncherViewModel, host: Host, sample: Boolean): WeatherUiState {
+    val ui = remember { WeatherUiState() }
+    if (ui.showDetail) WeatherDetailDialog(vm, onCity = { ui.showDetail = false; ui.showCity = true }) { ui.showDetail = false }
+    if (ui.showCity) CityPickerDialog(vm, host) { ui.showCity = false }
+    LaunchedEffect(vm.weatherReady, sample) {
+        if (!sample && vm.weatherReady) {
+            vm.refreshWeather()
+            while (true) {
+                delay(30 * 60_000L)
+                vm.refreshWeather(true)
+            }
+        }
+    }
+    return ui
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WeatherWidget(
@@ -542,19 +566,7 @@ fun WeatherWidget(
     sample: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
-    var showDetail by remember { mutableStateOf(false) }
-    var showCity by remember { mutableStateOf(false) }
-    if (showDetail) WeatherDetailDialog(vm, onCity = { showDetail = false; showCity = true }) { showDetail = false }
-    if (showCity) CityPickerDialog(vm, host) { showCity = false }
-    LaunchedEffect(vm.weatherReady, sample) {
-        if (!sample && vm.weatherReady) {
-            vm.refreshWeather()
-            while (true) {
-                delay(30 * 60_000L)
-                vm.refreshWeather(true)
-            }
-        }
-    }
+    val weatherUi = rememberWeatherUi(vm, host, sample)
     val w: WeatherData? = if (sample) WeatherData(22, 0, true, 25, 15, "Roma", 0L) else vm.weather
     BoxWithConstraints(
         modifier
@@ -563,10 +575,10 @@ fun WeatherWidget(
             .combinedClickable(
                 onClick = {
                     if (sample) Unit
-                    else if (!vm.weatherReady) showCity = true
+                    else if (!vm.weatherReady) weatherUi.showCity = true
                     else {
                         vm.refreshWeather()
-                        showDetail = true
+                        weatherUi.showDetail = true
                     }
                 },
                 onLongClick = onLongPress

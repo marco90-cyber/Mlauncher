@@ -133,7 +133,6 @@ interface Host {
     fun appInfo(app: AppEntry)
     fun expandNotifications()
     fun requestHomeRole()
-    fun pickWallpaper()
     fun requestLocation()
     fun addWidget(info: AppWidgetProviderInfo)
     fun exportBackup()

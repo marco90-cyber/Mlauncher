@@ -14,9 +14,7 @@ import kotlin.math.min
 class WidgetRange(
     val minX: Int, val minY: Int, val maxX: Int, val maxY: Int,
     val horizontal: Boolean, val vertical: Boolean
-) {
-    val isResizable get() = horizontal || vertical
-}
+)
 
 /** Margine che il widget lascia dentro la cella (lo stesso che usavamo già per le celle iniziali). */
 private const val PAD_DP = 8f

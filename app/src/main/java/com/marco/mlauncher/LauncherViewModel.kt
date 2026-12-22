@@ -134,8 +134,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var searchFocus by mutableStateOf(false)
     /** pagina aperta nelle impostazioni (null = elenco delle categorie) */
     var settingsPage by mutableStateOf<String?>(null)
-    /** scheda delle impostazioni: 0 Impostazioni, 1 Stile */
-    var settingsTab by mutableIntStateOf(0)
 
     /** Indietro nelle impostazioni: dai sottomenu dei materiali si torna a "Personalizza tema". */
     fun settingsBack() {
@@ -1666,38 +1664,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val name = "MLauncher-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.ITALY).format(java.util.Date()) + ".json"
             val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
             // un secondo backup nello stesso minuto sovrascrive il primo: i doppioni facevano cancellare quelli vecchi
-            var same: Uri? = null
-            cr.query(
-                children,
-                arrayOf(
-                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
-                ),
-                null, null, null
-            )?.use { c ->
-                while (same == null && c.moveToNext()) {
-                    if (c.getString(1) == name) same = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+            // (id, nome) dei file nella cartella
+            fun files(): List<Pair<String, String>> = ArrayList<Pair<String, String>>().also { out ->
+                cr.query(
+                    children,
+                    arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                    ),
+                    null, null, null
+                )?.use { c ->
+                    while (c.moveToNext()) out.add(c.getString(0) to (c.getString(1) ?: continue))
                 }
             }
+            val same: Uri? = files().firstOrNull { it.second == name }
+                ?.let { android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, it.first) }
             val doc = same ?: android.provider.DocumentsContract.createDocument(cr, parent, "application/json", name)
                 ?: return "impossibile creare il file"
             cr.openOutputStream(doc, "wt")?.use { it.write(json.toByteArray()) } ?: return "impossibile scrivere"
             // pulizia: tengo solo gli ultimi [keep]
-            val found = ArrayList<Pair<String, String>>()
-            cr.query(
-                children,
-                arrayOf(
-                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
-                ),
-                null, null, null
-            )?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getString(0)
-                    val n = c.getString(1) ?: continue
-                    if (n.startsWith("MLauncher-backup-") && n.endsWith(".json")) found.add(id to n)
-                }
-            }
+            val found = files().filter { it.second.startsWith("MLauncher-backup-") && it.second.endsWith(".json") }
             found.sortedByDescending { it.second }.drop(keep).forEach { (id, _) ->
                 try {
                     android.provider.DocumentsContract.deleteDocument(cr, android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id))
@@ -2947,8 +2933,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         saveLayout()
     }
 
-    fun hideApp(appId: String) {
-        if (appId !in hidden) hidden.add(appId)
+    /** Toglie l'app dalla Home e dalle cartelle; una cartella rimasta con una sola app torna icona. */
+    private fun removeFromHome(appId: String) {
         for (it in items.toList()) {
             when (it) {
                 is AppItem -> if (it.appId == appId) items.remove(it)
@@ -2964,6 +2950,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 else -> {}
             }
         }
+    }
+
+    fun hideApp(appId: String) {
+        if (appId !in hidden) hidden.add(appId)
+        removeFromHome(appId)
         saveLayout()
     }
 
@@ -3518,21 +3509,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // azzera sempre lo stato transitorio (trascinamento, menu, anteprima): dopo la rimozione non deve
         // restare nulla che intercetti i tocchi
         focusSignal += 1
-        for (it in items.toList()) {
-            when (it) {
-                is AppItem -> if (it.appId == appId) items.remove(it)
-                is FolderItem -> if (appId in it.appIds) {
-                    val rest = it.appIds - appId
-                    if (rest.size <= 1) {
-                        items.remove(it)
-                        rest.firstOrNull()?.let { r -> items.add(AppItem(r, it.page, it.x, it.y)) }
-                    } else {
-                        replace(it, it.copy(appIds = rest))
-                    }
-                }
-                else -> {}
-            }
-        }
+        removeFromHome(appId)
         val map = HashMap(apps)
         map.remove(appId)
         apps = map
@@ -3792,7 +3769,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         updateChecking = true
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) { UpdateFetcher.fetch() }
+            val res = withContext(Dispatchers.IO) { UpdateFetcher.fetch(ctx) }
             updateChecking = false
             AppLog.i(if (res == null) "Controllo aggiornamenti non riuscito" else "Ultima versione su GitHub: ${res.version}")
             if (res == null) {

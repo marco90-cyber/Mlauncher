@@ -41,6 +41,7 @@ object AppUpdate {
         val size: Long,
         val pageUrl: String,
         val notes: String,
+        val tag: String,
     )
 
     sealed class State {
@@ -245,7 +246,7 @@ object AppUpdate {
 
     private fun ua(ctx: Context) = "$APP/${installedName(ctx)} (Android)"
 
-    private fun fetchLatest(ctx: Context): Release {
+    internal fun fetchLatest(ctx: Context): Release {
         val c = connect(API, ua(ctx))
         c.setRequestProperty("Accept", "application/vnd.github+json")
         try {
@@ -270,6 +271,7 @@ object AppUpdate {
                 size = size,
                 pageUrl = o.optString("html_url").ifBlank { RELEASES_PAGE },
                 notes = o.optString("body"),
+                tag = tag,
             )
         } finally {
             c.disconnect()

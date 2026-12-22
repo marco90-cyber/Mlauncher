@@ -1660,16 +1660,7 @@ private fun PageTheme(vm: LauncherViewModel) {
             }
             "expressive" -> {
                 ChoiceRow("Forma delle icone", EXPRESSIVE_SHAPES, s.iconShape, preview = { IconShapeSwatch(it) }) { vm.setSetting("iconShape", it) }
-                SwitchRow(
-                    "Icone Material You",
-                    "Tutte le icone con i colori del tema: il glifo monocromatico dove l'app lo ha, le altre ricolorate in due toni",
-                    s.themedIcons
-                ) { vm.setSetting("themedIcons", it) }
-                Dependent(s.themedIcons) {
-                    ChoiceRow("Colore delle icone", THEMED_ICON_COLORS, s.themedIconColor, preview = { IconShapeSwatch(s.iconShape, colorKey = it) }) {
-                        vm.setSetting("themedIconColor", it)
-                    }
-                }
+                ThemedIconRows(vm)
             }
             "lite" -> {
                 SwitchRow("Icone Material You", "Icone con i colori del tema", s.themedIcons) { vm.setSetting("themedIcons", it) }
@@ -2463,11 +2454,6 @@ private fun ChoiceRow(
 //  Stile: tema, materiale degli elementi, icone, orologio, animazioni
 // =====================================================================
 
-private val STYLE_PAGES = setOf("theme", "mytheme", "look", "wallpaper", "material", "iconstyle", "clock", "anim")
-
-/** Pagina della scheda "Stile" (serve per tornare alla scheda giusta). */
-internal fun isStylePage(page: String?) = page != null && (page in STYLE_PAGES || page.startsWith("mat_"))
-
 /** Collegamento a un'altra sezione (es. da Dock al suo aspetto): dice dove porta. */
 @Composable
 private fun StyleLink(vm: LauncherViewModel, title: String, page: String) {
@@ -2887,6 +2873,22 @@ private fun PageFonts(vm: LauncherViewModel, host: Host) {
     }
 }
 
+/** «Icone Material You» con la scelta del colore. */
+@Composable
+private fun ThemedIconRows(vm: LauncherViewModel) {
+    val s = vm.settings
+    SwitchRow(
+        "Icone Material You",
+        "Tutte le icone con i colori del tema: il glifo monocromatico dove l'app lo ha, le altre ricolorate in due toni",
+        s.themedIcons
+    ) { vm.setSetting("themedIcons", it) }
+    Dependent(s.themedIcons) {
+        ChoiceRow("Colore delle icone", THEMED_ICON_COLORS, s.themedIconColor, preview = { IconShapeSwatch(s.iconShape, colorKey = it) }) {
+            vm.setSetting("themedIconColor", it)
+        }
+    }
+}
+
 @Composable
 private fun PageIconStyle(vm: LauncherViewModel) {
     val s = vm.settings
@@ -2902,16 +2904,7 @@ private fun PageIconStyle(vm: LauncherViewModel) {
             listOf("" to "Predefinito") + vm.iconPacks.map { it.first to it.second },
             s.iconPack
         ) { vm.setSetting("iconPack", it) }
-        SwitchRow(
-            "Icone Material You",
-            "Tutte le icone con i colori del tema: il glifo monocromatico dove l'app lo ha, le altre ricolorate in due toni",
-            s.themedIcons
-        ) { vm.setSetting("themedIcons", it) }
-        Dependent(s.themedIcons) {
-            ChoiceRow("Colore delle icone", THEMED_ICON_COLORS, s.themedIconColor, preview = { IconShapeSwatch(s.iconShape, colorKey = it) }) {
-                vm.setSetting("themedIconColor", it)
-            }
-        }
+        ThemedIconRows(vm)
     }
     Group("Nomi delle app") {
         SwitchRow("Mostra i nomi delle app", null, s.showLabels) { vm.setSetting("showLabels", it) }

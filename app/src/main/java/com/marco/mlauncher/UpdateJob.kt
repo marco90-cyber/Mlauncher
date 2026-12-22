@@ -7,27 +7,13 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Lettura dell'ultima release su GitHub, condivisa dal controllo manuale e da quello in background. */
 object UpdateFetcher {
-    fun fetch(): UpdateInfo? = try {
-        val conn = URL("https://api.github.com/repos/marco90-cyber/Mlauncher/releases/latest")
-            .openConnection() as HttpURLConnection
-        conn.connectTimeout = 8000
-        conn.readTimeout = 8000
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-        val tag = j.getString("tag_name").removePrefix("v")
-        val code = tag.substringAfterLast('.').toIntOrNull() ?: 0
-        val assets = j.optJSONArray("assets")
-        var url = ""
-        if (assets != null) for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            if (a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url")
-        }
-        UpdateInfo(tag, code, url, j.optString("html_url"))
+    fun fetch(ctx: Context): UpdateInfo? = try {
+        val r = AppUpdate.fetchLatest(ctx)
+        val tag = r.tag.removePrefix("v")
+        if (tag.isBlank()) null else UpdateInfo(tag, r.code.toInt(), r.apkUrl, r.pageUrl)
     } catch (e: Exception) {
         null
     }
@@ -52,7 +38,7 @@ class UpdateJob : JobService() {
         val enabled = getSharedPreferences("mlauncher_settings", Context.MODE_PRIVATE).getBoolean("autoUpdateCheck", true)
         if (!enabled) return false
         worker = Thread {
-            val res = UpdateFetcher.fetch()
+            val res = UpdateFetcher.fetch(applicationContext)
             if (res != null) UpdateFetcher.save(applicationContext, res)
             AppLog.i(if (res == null) "Controllo in background non riuscito" else "Controllo in background: ultima versione ${res.version}")
             // senza rete o con errore si riprova con la regola del sistema

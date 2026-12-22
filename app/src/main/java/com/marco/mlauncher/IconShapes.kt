@@ -47,8 +47,6 @@ val ICON_SHAPES = listOf(
     "square" to "Quadrato arrotondato"
 ) + EXPRESSIVE_SHAPES
 
-fun isExpressiveShape(key: String) = EXPRESSIVE_SHAPES.any { it.first == key }
-
 private fun polygonOf(key: String): Pair<RoundedPolygon, Float>? = when (key) {
     "cookie9" -> RoundedPolygon.star(9, innerRadius = 0.8f, rounding = CornerRounding(0.5f)) to 0f
     "cookie12" -> RoundedPolygon.star(12, innerRadius = 0.8f, rounding = CornerRounding(0.5f)) to 0f

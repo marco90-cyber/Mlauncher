@@ -448,25 +448,8 @@ class LauncherSettings(private val sp: SharedPreferences) {
         private set
     var iconPack by mutableStateOf(sp.getString("iconPack", "") ?: "")
         private set
-    var doubleTapLock by mutableStateOf(sp.getBoolean("doubleTapLock", false))
     /** azione del doppio tocco sulla Home: "none" o una chiave di MLA_ACTIONS (chi aveva "Doppio tocco per bloccare" parte da "lock") */
     var doubleTapAction by mutableStateOf(sp.getString("doubleTapAction", null) ?: if (sp.getBoolean("doubleTapLock", false)) "lock" else "none")
-        private set
-    var edgePanel by mutableStateOf(sp.getBoolean("edgePanel", false))
-        private set
-    var edgeSide by mutableStateOf(sp.getString("edgeSide", "right") ?: "right")
-        private set
-    var edgeHandleSize by mutableIntStateOf(sp.getInt("edgeHandleSize", 3))
-        private set
-    var edgeHandleY by mutableIntStateOf(sp.getInt("edgeHandleY", 40))
-        private set
-    var edgePanelApps by mutableStateOf(sp.getString("edgePanelApps", "") ?: "")
-        private set
-    var edgeShowApps by mutableStateOf(sp.getBoolean("edgeShowApps", true))
-        private set
-    var edgeShowTools by mutableStateOf(sp.getBoolean("edgeShowTools", true))
-        private set
-    var edgeShowContacts by mutableStateOf(sp.getBoolean("edgeShowContacts", false))
         private set
 
     val animFactor: Float
@@ -624,18 +607,9 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "badges" -> badges = value as String
             "stackAutoRotate" -> stackAutoRotate = value as Boolean
             "iconPack" -> iconPack = value as String
-            "doubleTapLock" -> doubleTapLock = value as Boolean
             "doubleTapAction" -> doubleTapAction = value as String
             "launchAnim" -> launchAnim = value as String
             "tilt" -> tilt = value as Boolean
-            "edgePanel" -> edgePanel = value as Boolean
-            "edgeSide" -> edgeSide = value as String
-            "edgeHandleSize" -> edgeHandleSize = value as Int
-            "edgeHandleY" -> edgeHandleY = value as Int
-            "edgePanelApps" -> edgePanelApps = value as String
-            "edgeShowApps" -> edgeShowApps = value as Boolean
-            "edgeShowTools" -> edgeShowTools = value as Boolean
-            "edgeShowContacts" -> edgeShowContacts = value as Boolean
         }
     }
 
