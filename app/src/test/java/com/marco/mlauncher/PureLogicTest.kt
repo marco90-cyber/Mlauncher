@@ -46,4 +46,11 @@ class PureLogicTest {
         assertTrue(!isVirtualId("com.whatsapp/com.whatsapp.Main"))
         assertTrue("un'app che si chiama action ma non è un'Azione", !isVirtualId("action.app/com.x.Main"))
     }
+
+    @Test fun accentedNames_sortWithTheirLetter() {
+        assertEquals(listOf("Eco", "Édition", "Zoom"), listOf("Zoom", "Édition", "Eco").sortedBy { sortKey(it) })
+        assertEquals('E', letterOf("È ora"))
+        assertEquals('#', letterOf("7-Zip"))
+        assertEquals('#', letterOf(""))
+    }
 }

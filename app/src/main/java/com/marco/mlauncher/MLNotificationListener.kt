@@ -10,6 +10,12 @@ class MLNotificationListener : NotificationListenerService() {
         recount()
     }
 
+    /** Accesso alle notifiche tolto (o servizio fermato): i badge non restano fermi all'ultimo conteggio. */
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        android.os.Handler(mainLooper).post { BadgeStore.counts.clear() }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) = recount()
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = recount()

@@ -585,14 +585,10 @@ private val SEARCH_SYNONYMS = mapOf(
     "log" to "registro", "errori" to "registro", "crash" to "registro"
 )
 
-/** Minuscole e senza accenti: «velocita» trova «Velocità». */
-private fun norm(t: String): String =
-    java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-
 @Composable
 private fun SettingsSearchResults(vm: LauncherViewModel, q: String) {
     val cs = MaterialTheme.colorScheme
-    val words = norm(q).split(' ').filter { it.isNotBlank() }
+    val words = plainText(q).split(' ').filter { it.isNotBlank() }
     val drawerOn = vm.settings.homeMode == "drawer"
     val pages = listOf(
         "home", "dock", "folders", "drawer", "search", "minus", "widgets", "gestures", "icons", "backup", "log", "info",
@@ -602,17 +598,17 @@ private fun SettingsSearchResults(vm: LauncherViewModel, q: String) {
         // ogni parola cercata vale anche con i suoi sinonimi (basta che ne compaia uno)
         val alts = words.map { w ->
             listOf(w) + SEARCH_SYNONYMS.filterKeys { k ->
-                norm(k).let { (w.length >= 3 && it.startsWith(w)) || w.startsWith(it) }
-            }.values.flatMap { norm(it).split(' ') }.filter { it.length >= 3 || it.startsWith("\u2212") }
+                plainText(k).let { (w.length >= 3 && it.startsWith(w)) || w.startsWith(it) }
+            }.values.flatMap { plainText(it).split(' ') }.filter { it.length >= 3 || it.startsWith("\u2212") }
         }
         fun match(hay: String) = alts.all { a -> a.any { hay.contains(it) } }
-        val pageHits = pages.filter { p -> match(norm(pageTitle(p))) }
+        val pageHits = pages.filter { p -> match(plainText(pageTitle(p))) }
             .map { SettingEntry(pageTitle(it), it, "", "Apri la sezione") }
         val hits = (SETTINGS_INDEX + EXTRA_INDEX).filter { e ->
-            match(norm(e.title + " " + e.group + " " + e.hint + " " + pageTitle(e.page)))
+            match(plainText(e.title + " " + e.group + " " + e.hint + " " + pageTitle(e.page)))
         }.sortedBy { e ->
             // prima le voci il cui nome contiene la parola scritta, poi quelle trovate dalla descrizione
-            val t = norm(e.title)
+            val t = plainText(e.title)
             when {
                 t.startsWith(words.first()) -> 0
                 words.all { t.contains(it) } -> 1
@@ -1523,6 +1519,11 @@ private fun PageGestures(vm: LauncherViewModel, host: Host) {
             "Un tocco leggero quando cambi pagina nella Home",
             s.hapPage
         ) { vm.setSetting("hapPage", it) }
+        SwitchRow(
+            "Apertura del cassetto",
+            "Un tocco leggero quando si apre il cassetto o la ricerca",
+            s.hapDrawer
+        ) { vm.setSetting("hapDrawer", it) }
         SwitchRow(
             "Scorrimento e selezione",
             "Ridimensionamento, lista del cassetto, gesti su e giù",

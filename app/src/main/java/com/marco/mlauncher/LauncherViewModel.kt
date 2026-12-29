@@ -234,7 +234,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             // il carattere personale o il pacchetto di icone potrebbero non esserci su questo telefono
             if (k == "fontKey" && v == "custom" && !AppFonts.customFile(ctx).exists()) v = "default"
-            if (k == "iconPack" && v != "" && !packInstalled(v as String)) continue
+            if (k == "iconPack" && v != "" && !packInstalled(v.toString())) continue
             setSetting(k, v)
         }
         setSetting("fontRev", settings.fontRev + 1)
@@ -1340,7 +1340,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Le app conosciute e l'elenco in ordine alfabetico del cassetto, sempre insieme. */
     private fun showApps(map: Map<String, AppEntry>) {
         apps = map
-        sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+        sortedApps = map.values.filter { !it.isVirtual }.sortedBy { sortKey(it.label) }
     }
 
     /** Categorie e ruoli delle app (browser, galleria…), che cambiano con installazioni e rimozioni. Fuori dal thread principale. */
@@ -1800,7 +1800,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun sortFolder(folderId: String) {
         val f = folderById(folderId) ?: return
-        replace(f, f.copy(appIds = f.appIds.sortedBy { (apps[it]?.label ?: it).lowercase() }))
+        replace(f, f.copy(appIds = f.appIds.sortedBy { sortKey(apps[it]?.label ?: it) }))
         saveLayout()
     }
 
@@ -1889,18 +1889,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val searchBlurEff: Int get() = if (settings.searchSame) settings.minusBlur else settings.searchBlur
     val searchDimEff: Int get() = if (settings.searchSame) settings.minusDim else settings.searchDim
 
+    /** cresce a ogni app aperta: il cassetto chiuso rifà «più usate» e suggerite */
+    var usageRev by mutableIntStateOf(0)
+        private set
+
     fun searchCount(appId: String) = sp.getInt("srch_$appId", 0)
 
     /** app aperta dai risultati della ricerca: finisce tra le "Cercate spesso" */
     fun recordSearch(appId: String) {
         val k = "srch_$appId"
         sp.edit().putInt(k, sp.getInt(k, 0) + 1).apply()
+        usageRev += 1
     }
 
     fun recordLaunch(appId: String) {
         if (newApps.remove(appId)) sp.edit().putStringSet("newApps", HashSet(newApps)).apply()
         val k = "use_$appId"
         sp.edit().putInt(k, sp.getInt(k, 0) + 1).apply()
+        usageRev += 1
     }
 
     private fun hueKey(a: AppEntry): Float {
@@ -1991,7 +1997,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val placed = placedAppIds()
         // le Azioni MLauncher si mettono in Home solo a mano, dal selettore dei widget
         var list = apps.values.filter { !it.isVirtual && it.id !in placed && it.id !in hidden }
-        val byName = compareBy<AppEntry> { it.label.lowercase() }
+        val byName = compareBy<AppEntry> { sortKey(it.label) }
         // cartelle intelligenti: niente cartelle generiche, chi non rientra (o resterebbe da solo) va sciolto
         if (settings.autoFolders) {
             val t0 = System.currentTimeMillis()

@@ -115,6 +115,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -558,7 +559,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                         focusedIndicatorColor = fgColor.copy(alpha = 0.6f),
                                         unfocusedIndicatorColor = Color.Transparent
                                     ),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = {
                                         vm.renameFolder(folderId, name)
                                         focusManager.clearFocus()
@@ -659,7 +660,8 @@ fun AppsOverlay(vm: LauncherViewModel, host: Host) {
     val s = vm.settings
     val visible = vm.overlay == Overlay.DRAWER
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(visible) { if (!visible) query = "" }
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(visible) { if (visible) Haptics.drawer(view) else query = "" }
     // Il cassetto viene preparato in anticipo (poco dopo l'avvio, a Home ferma) e poi resta pronto:
     // aprirlo non deve più costruire tutte le icone nel primo fotogramma.
     var ready by remember { mutableStateOf(false) }
@@ -752,7 +754,8 @@ private fun Modifier.drawerGestures(
             }
             if (up) {
                 release()
-                tap()
+                // cassetto già in chiusura: un secondo tocco non apre un'altra app (come ARK-launcher)
+                if (vm.overlay == Overlay.DRAWER) tap()
                 return@awaitEachGesture
             }
             if (moved) {
@@ -792,26 +795,31 @@ private fun Modifier.drawerGestures(
     }
 }
 
-private fun letterOf(label: String): Char {
-    val c = label.firstOrNull()?.uppercaseChar() ?: '#'
-    return if (c in 'A'..'Z') c else '#'
-}
-
 @Composable
 private fun DrawerContent(vm: LauncherViewModel, host: Host, query: String, active: Boolean = true, onQuery: (String) -> Unit) {
     val s = vm.settings
     val cs = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (s.drRemember) vm.drawerScroll else 0
     )
     // il cassetto resta pronto anche da chiuso: la posizione si ricorda alla chiusura
     LaunchedEffect(active) {
         if (!active) vm.drawerScroll = gridState.firstVisibleItemIndex
-        else if (!s.drRemember && gridState.firstVisibleItemIndex != 0) gridState.scrollToItem(0)
+        // anche ricordando la posizione, chi era in cima resta in cima se intanto è comparsa la riga delle suggerite
+        else if ((!s.drRemember || vm.drawerScroll == 0) && gridState.firstVisibleItemIndex != 0) gridState.scrollToItem(0)
     }
     val searchOnly = s.homeMode == "all"
-    val list = remember(query, vm.sortedApps, vm.hidden.toList(), s.drSort) {
+    // «più usate» e suggerite si rifanno a cassetto chiuso, un attimo dopo aver aperto un'app: mai sotto il dito
+    var usage by remember { mutableIntStateOf(vm.usageRev) }
+    LaunchedEffect(active) {
+        if (!active) androidx.compose.runtime.snapshotFlow { vm.usageRev }.collectLatest {
+            delay(600)
+            usage = it
+        }
+    }
+    val list = remember(query, vm.sortedApps, vm.hidden.toList(), s.drSort, if (s.drSort == "usage") usage else 0) {
         val base = when (s.drSort) {
             "name_desc" -> vm.sortedApps.reversed()
             "usage" -> vm.sortedApps.sortedByDescending { vm.useCount(it.id) }
@@ -850,6 +858,8 @@ private fun DrawerContent(vm: LauncherViewModel, host: Host, query: String, acti
             delay(150)
             try {
                 focus.requestFocus()
+                // a volte il solo focus non fa comparire la tastiera (come corretto in Lawnchair)
+                keyboard?.show()
             } catch (e: Exception) {
                 // campo non ancora pronto
             }
@@ -968,14 +978,14 @@ private fun DrawerContent(vm: LauncherViewModel, host: Host, query: String, acti
             if (query.isNotBlank()) {
                 SearchResults(Modifier.weight(1f), list, query, vm, host, minusLook)
             } else if (searchOnly) {
-                if (s.searchSuggest) SearchSuggestions(Modifier.weight(1f), vm, host, minusLook) else EmptySearch(Modifier.weight(1f))
+                if (s.searchSuggest) SearchSuggestions(Modifier.weight(1f), vm, host, usage, minusLook) else EmptySearch(Modifier.weight(1f))
             }
             val showGrid = !searchOnly && query.isBlank()
             if (showGrid) {
                 if (tabNames.size > 1) DrawerTabs(tabNames, tab, fg) { tab = it }
                 val listMode = s.drLayout == "list"
                 // le app suggerite stanno solo nella scheda «Tutte»
-                val suggested = remember(list, s.drSuggest, vm.homeSignal, tab) {
+                val suggested = remember(list, s.drSuggest, usage, tab) {
                     if (!s.drSuggest || tab.isNotEmpty()) emptyList()
                     else list.filter { vm.useCount(it.id) > 0 }.sortedByDescending { vm.useCount(it.id) }.take(4)
                 }
@@ -1662,9 +1672,9 @@ private fun SearchResultsBoxed(modifier: Modifier, list: List<AppEntry>, query: 
 }
 
 @Composable
-private fun SearchSuggestions(modifier: Modifier, vm: LauncherViewModel, host: Host, minusLook: Boolean = false) {
+private fun SearchSuggestions(modifier: Modifier, vm: LauncherViewModel, host: Host, usage: Int, minusLook: Boolean = false) {
     val cs = MaterialTheme.colorScheme
-    val (searched, used) = remember(vm.sortedApps, vm.hidden.toList(), vm.homeSignal) {
+    val (searched, used) = remember(vm.sortedApps, vm.hidden.toList(), usage) {
         val visible = vm.sortedApps.filter { it.id !in vm.hidden }
         val s = visible.filter { vm.searchCount(it.id) > 0 }.sortedByDescending { vm.searchCount(it.id) }.take(8)
         val u = visible.filter { it !in s && vm.useCount(it.id) > 0 }.sortedByDescending { vm.useCount(it.id) }.take(8)

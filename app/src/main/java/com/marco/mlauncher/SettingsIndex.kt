@@ -67,6 +67,7 @@ val SETTINGS_INDEX = listOf(
     SettingEntry("Doppio tocco sulla Home", "gestures", "Gesti", "Tocca due volte uno spazio vuoto della Home"),
     SettingEntry("Serve il servizio di accessibilità", "gestures", "Gesti", ""),
     SettingEntry("Feedback tattile", "gestures", "Vibrazione", "Interruttore generale"),
+    SettingEntry("Apertura del cassetto", "gestures", "Quando vibrare", "Un tocco leggero quando si apre il cassetto o la ricerca"),
     SettingEntry("Pressione lunga e trascinamento", "gestures", "Quando vibrare", "Menu rapidi, inizio spostamento di icone e widget"),
     SettingEntry("Rilascio e conferme", "gestures", "Quando vibrare", "Icona posata, cartella creata, widget aggiunto, azione non possibile"),
     SettingEntry("A ogni pagina", "gestures", "Quando vibrare", "Un tocco leggero quando cambi pagina nella Home"),

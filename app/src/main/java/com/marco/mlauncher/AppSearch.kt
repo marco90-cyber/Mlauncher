@@ -241,3 +241,17 @@ object AppSearch {
             .replace(whitespaceRegex, " ")
     }
 }
+
+private val accents = Regex("\\p{Mn}+")
+
+/** Minuscole e senza accenti: «velocita» trova «Velocità». */
+fun plainText(t: String): String = Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(accents, "")
+
+/** Chiave per l'ordine alfabetico: «Édition» sta con la E, non dopo la Z. */
+fun sortKey(label: String): String = plainText(label).trim()
+
+/** Lettera della barra A-Z per un nome ('#' per numeri, simboli e altri alfabeti). */
+fun letterOf(label: String): Char {
+    val c = sortKey(label).firstOrNull()?.uppercaseChar() ?: '#'
+    return if (c in 'A'..'Z') c else '#'
+}

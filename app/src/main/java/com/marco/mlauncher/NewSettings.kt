@@ -23,7 +23,8 @@ val NEW_SETTINGS: Map<String, String> = mapOf(
     "Colore del badge" to "icons",
     "Nomi su due righe" to "iconstyle",
     "Carattere dell'interfaccia" to "iconstyle",
-    "Stile delle impostazioni" to "mytheme"
+    "Stile delle impostazioni" to "mytheme",
+    "Apertura del cassetto" to "gestures"
 )
 
 /** Il ViewModel per i puntini "nuovo" delle impostazioni (le righe non lo ricevono come parametro). */

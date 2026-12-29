@@ -129,7 +129,7 @@ internal fun PickerContent(vm: LauncherViewModel, host: Host, header: Boolean = 
                     val names = list.map { i -> try { i.loadLabel(pm) ?: "" } catch (e: Exception) { "" } }
                     WidgetGroup(pkg, label, list, names)
                 }
-                .sortedBy { it.label.lowercase() }
+                .sortedBy { sortKey(it.label) }
         } catch (e: Exception) {
             emptyList()
         }

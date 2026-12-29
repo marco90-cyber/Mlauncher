@@ -13,6 +13,7 @@ object Haptics {
     @Volatile var onDrop: Boolean = true
     @Volatile var onTick: Boolean = true
     @Volatile var onPage: Boolean = true
+    @Volatile var onDrawer: Boolean = false
 
     /** Pressione lunga: inizio di un trascinamento, apertura di un menu. */
     fun press(h: HapticFeedback) {
@@ -27,6 +28,16 @@ object Haptics {
     /** Cambio di pagina nella Home. */
     fun page(v: View) {
         if (enabled && onPage) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Cassetto (o ricerca) che si apre, da qualunque gesto o pulsante. */
+    fun drawer(v: View) {
+        if (enabled && onDrawer) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Gesto che apre il cassetto: con la vibrazione del cassetto accesa ci pensa [drawer], così non vibra due volte. */
+    fun drawerGesture(v: View) {
+        if (!onDrawer) tick(v)
     }
 
     /** Pressione lunga, inizio trascinamento. */

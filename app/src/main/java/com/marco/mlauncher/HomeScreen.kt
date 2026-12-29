@@ -1246,8 +1246,8 @@ private fun HomePage(
                     onDragEnd = {
                         if (!vm.editMode && vm.openFolderId == null) {
                             if (total < -swipePx && vm.settings.swipeUp != "none") {
-                                Haptics.tick(view)
                                 val su = vm.settings.swipeUp
+                                if (su in setOf("open", "search", "drawer")) Haptics.drawerGesture(view) else Haptics.tick(view)
                                 if (su != "open" && su != "search") host.gestureAction(su)
                                 else {
                                     if (su == "search") vm.searchFocus = true
@@ -1617,7 +1617,8 @@ private fun GridItem(
                 } else if (item is FolderItem) {
                     FolderIcon(item, vm.apps, iconSize, s.themedIcons)
                     if (!edit) {
-                        val total = item.appIds.sumOf { id -> vm.apps[id]?.let { BadgeStore.counts[it.pkg] } ?: 0 }
+                        // un'app con due icone nella stessa cartella conta una volta sola
+                        val total = item.appIds.mapNotNull { vm.apps[it]?.pkg }.distinct().sumOf { BadgeStore.counts[it] ?: 0 }
                         NotifBadge(total, s.badges, Modifier.align(Alignment.TopEnd))
                     }
                 }

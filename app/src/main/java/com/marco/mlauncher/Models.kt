@@ -230,6 +230,8 @@ class LauncherSettings(private val sp: SharedPreferences) {
     var hapDrop by mutableStateOf(sp.getBoolean("hapDrop", true))
     var hapTick by mutableStateOf(sp.getBoolean("hapTick", true))
     var hapPage by mutableStateOf(sp.getBoolean("hapPage", true))
+    /** tocco leggero ogni volta che si apre il cassetto (idea da ARK-launcher) */
+    var hapDrawer by mutableStateOf(sp.getBoolean("hapDrawer", false))
     var shakeTidy by mutableStateOf(sp.getBoolean("shakeTidy", true))
     var accent by mutableStateOf(sp.getString("accent", "system") ?: "system")
 
@@ -454,10 +456,20 @@ class LauncherSettings(private val sp: SharedPreferences) {
             else -> 1f
         }
 
-    fun set(key: String, value: Any) {
-        if (key.startsWith("el_")) el[key] = value
+    /** Cambia un'impostazione; quelle che hanno un valore per orientamento valgono per quello attivo. */
+    fun set(key: String, value: Any) = put(key, value, landscape)
+
+    private fun put(key: String, value: Any, land: Boolean) {
+        // prima il valore in uso, poi il salvataggio: un tipo sbagliato (file di tema o backup modificato a mano)
+        // si scarta qui, invece di restare salvato e chiudere MLauncher a ogni avvio (idea da ARK-launcher)
+        try {
+            assign(key, value, land)
+        } catch (e: ClassCastException) {
+            AppLog.w("Impostazione «$key» ignorata: valore non valido")
+            return
+        }
         val e = sp.edit()
-        val wk = if (key in oriented && landscape) key + "_l" else key
+        val wk = if (key in oriented && land) key + "_l" else key
         when (value) {
             is Int -> e.putInt(wk, value)
             is Float -> e.putFloat(wk, value)
@@ -465,11 +477,15 @@ class LauncherSettings(private val sp: SharedPreferences) {
             is String -> e.putString(wk, value)
         }
         e.apply()
+    }
+
+    private fun assign(key: String, value: Any, land: Boolean) {
+        if (key.startsWith("el_")) el[key] = value
         when (key) {
             "homeMode" -> homeMode = value as String
-            "cols" -> if (landscape) colsL = value as Int else colsP = value as Int
-            "rows" -> if (landscape) rowsL = value as Int else rowsP = value as Int
-            "iconScale" -> if (landscape) iconScaleL = value as Float else iconScaleP = value as Float
+            "cols" -> if (land) colsL = value as Int else colsP = value as Int
+            "rows" -> if (land) rowsL = value as Int else rowsP = value as Int
+            "iconScale" -> if (land) iconScaleL = value as Float else iconScaleP = value as Float
             "showLabels" -> showLabels = value as Boolean
             "themedIcons" -> themedIcons = value as Boolean
             "pageEffect" -> pageEffect = value as String
@@ -479,17 +495,18 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "swipeDown" -> swipeDown = value as String
             "swipeUp" -> swipeUp = value as String
             "autoAddNew" -> autoAddNew = value as Boolean
-            "dockSlots" -> if (landscape) dockSlotsL = value as Int else dockSlotsP = value as Int
+            "dockSlots" -> if (land) dockSlotsL = value as Int else dockSlotsP = value as Int
             "dockStyle" -> dockStyle = value as String
             "dockOpacity" -> dockOpacity = value as Int
             "dockGlass" -> dockGlass = value as Boolean
-            "dockSize" -> if (landscape) dockSizeL = value as Float else dockSizeP = value as Float
+            "dockSize" -> if (land) dockSizeL = value as Float else dockSizeP = value as Float
             "dockCorner" -> dockCorner = value as Int
             "haptics" -> haptics = value as Boolean
             "hapPress" -> hapPress = value as Boolean
             "hapDrop" -> hapDrop = value as Boolean
             "hapTick" -> hapTick = value as Boolean
             "hapPage" -> hapPage = value as Boolean
+            "hapDrawer" -> hapDrawer = value as Boolean
             "shakeTidy" -> shakeTidy = value as Boolean
             "accent" -> accent = value as String
             "matStyle" -> matStyle = legacyMat(value as String)
@@ -551,9 +568,9 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "autoUpdateCheck" -> autoUpdateCheck = value as Boolean
             "indFollowDock" -> indFollowDock = value as Boolean
             "drLayout" -> drLayout = value as String
-            "drCols" -> if (landscape) drColsL = value as Int else drColsP = value as Int
-            "drRowH" -> if (landscape) drRowHL = value as Float else drRowHP = value as Float
-            "drIcon" -> if (landscape) drIconL = value as Float else drIconP = value as Float
+            "drCols" -> if (land) drColsL = value as Int else drColsP = value as Int
+            "drRowH" -> if (land) drRowHL = value as Float else drRowHP = value as Float
+            "drIcon" -> if (land) drIconL = value as Float else drIconP = value as Float
             "drLabels" -> drLabels = value as Boolean
             "drLabelSize" -> drLabelSize = value as Int
             "drTwoLine" -> drTwoLine = value as Boolean
@@ -564,8 +581,8 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "drSuggest" -> drSuggest = value as Boolean
             "drSort" -> drSort = value as String
             "drScrollbar" -> drScrollbar = value as Boolean
-            "drTop" -> if (landscape) drTopL = value as Int else drTopP = value as Int
-            "drIndent" -> if (landscape) drIndentL = value as Int else drIndentP = value as Int
+            "drTop" -> if (land) drTopL = value as Int else drTopP = value as Int
+            "drIndent" -> if (land) drIndentL = value as Int else drIndentP = value as Int
             "drRemember" -> drRemember = value as Boolean
             "drTabs" -> drTabs = value as Boolean
             "drPaged" -> drPaged = value as Boolean
@@ -621,15 +638,19 @@ class LauncherSettings(private val sp: SharedPreferences) {
         return o
     }
 
+    /** Impostazioni di un backup: i valori in orizzontale («…_l») e in verticale tornano ognuno al suo posto, comunque sia girato il telefono. */
     fun load(o: JSONObject) {
         for (k in o.keys()) {
             val e = o.optJSONObject(k) ?: continue
-            when (e.optString("t")) {
-                "i" -> set(k, e.getInt("v"))
-                "f" -> set(k, e.getDouble("v").toFloat())
-                "b" -> set(k, e.getBoolean("v"))
-                "s" -> set(k, e.getString("v"))
+            val v: Any = when (e.optString("t")) {
+                "i" -> e.getInt("v")
+                "f" -> e.getDouble("v").toFloat()
+                "b" -> e.getBoolean("v")
+                "s" -> e.getString("v")
+                else -> continue
             }
+            val base = k.removeSuffix("_l")
+            if (base != k && base in oriented) put(base, v, land = true) else put(k, v, land = false)
         }
     }
 }

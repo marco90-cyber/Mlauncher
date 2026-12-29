@@ -169,7 +169,7 @@ fun SenseBar(vm: LauncherViewModel, host: Host, vertical: Boolean = false) {
     var picker by remember { mutableStateOf(false) }
     var centerBounds by remember { mutableStateOf<Rect?>(null) }
     val openDrawer: () -> Unit = {
-        Haptics.tick(view)
+        Haptics.drawerGesture(view)
         vm.openFolderId = null
         vm.overlay = Overlay.DRAWER
     }
@@ -483,7 +483,7 @@ private fun SenseCenterGlyph(c: SenseCenter, size: Dp) {
 @Composable
 fun SenseAppPicker(vm: LauncherViewModel, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var q by remember { mutableStateOf("") }
-    val list = remember(vm.apps) { vm.apps.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() } }
+    val list = remember(vm.apps) { vm.apps.values.filter { !it.isVirtual }.sortedBy { sortKey(it.label) } }
     val shown = AppSearch.filter(list, q.trim())
     val cs = MaterialTheme.colorScheme
     AlertDialog(
