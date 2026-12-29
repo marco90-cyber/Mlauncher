@@ -61,11 +61,22 @@ object Perf {
     /** cambia a ogni ritorno e a ogni uscita: una misura rimasta in sospeso da un ritorno precedente non conta */
     private var resumeGen = 0
 
+    private var startedAt = 0L
+
+    /** Prima Home creata in questo processo. */
+    fun homeStarted() {
+        if (startedAt == 0L) startedAt = SystemClock.uptimeMillis()
+    }
+
     /** La Home è comparsa con le icone per la prima volta in questo processo. */
     fun homeReady() {
         if (coldDone) return
         coldDone = true
-        val ms = SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()
+        // processo già acceso da Android prima che la Home servisse (dopo un aggiornamento): si conta dalla Home,
+        // altrimenti nel registro comparivano avvii finti («pronta in 17308 ms»)
+        val process = android.os.Process.getStartUptimeMillis()
+        val from = if (startedAt - process > 3000) startedAt else process
+        val ms = SystemClock.uptimeMillis() - from
         // processo avviato da tempo (es. servizio in background): non è un avvio vero
         if (ms > 60_000) return
         AppLog.i("Avvio della Home: pronta in $ms ms")

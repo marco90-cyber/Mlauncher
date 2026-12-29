@@ -104,7 +104,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -456,7 +455,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Box {
-                                            AppIcon(app, folderIcon, s.themedIcons, Modifier.onPlaced { b.icon = it })
+                                            AppIcon(app, folderIcon, s.themedIcons, b.iconSpot)
                                             // lo stesso pallino della Home: dice quale app dentro la cartella ha le notifiche
                                             NotifBadge(BadgeStore.counts[app.pkg] ?: 0, s.badges, Modifier.align(Alignment.TopEnd))
                                         }
@@ -1364,13 +1363,13 @@ private fun DrawerApp(app: AppEntry, vm: LauncherViewModel, host: Host, forceGri
             val iconSz = drawerIconDp(st, LocalConfiguration.current.screenWidthDp, !listMode)
             if (listMode) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app, iconSz * 0.8f, st.themedIcons, Modifier.onPlaced { bounds.icon = it })
+                    AppIcon(app, iconSz * 0.8f, st.themedIcons, bounds.iconSpot)
                     Spacer(Modifier.width(16.dp))
                     Text(app.label, fontSize = (st.drLabelSize + 5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Box {
-                    AppIcon(app, iconSz, st.themedIcons, Modifier.onPlaced { bounds.icon = it })
+                    AppIcon(app, iconSz, st.themedIcons, bounds.iconSpot)
                     // puntino "nuova": app installata da poco e mai aperta
                     if (st.newAppDot && app.id in vm.newApps) {
                         Box(
@@ -1514,7 +1513,7 @@ private fun ResultCard(app: AppEntry, query: String, vm: LauncherViewModel, host
                 Modifier.padding(horizontal = 16.dp, vertical = if (best) 16.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppIcon(app, iconSize, vm.settings.themedIcons, Modifier.onPlaced { bounds.icon = it })
+                AppIcon(app, iconSize, vm.settings.themedIcons, bounds.iconSpot)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

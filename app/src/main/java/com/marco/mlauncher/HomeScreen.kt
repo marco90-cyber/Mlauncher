@@ -178,6 +178,9 @@ class BoundsHolder {
     var h: Float = 1f
     var icon: androidx.compose.ui.layout.LayoutCoordinates? = null
 
+    /** Da mettere sull'icona per sapere dov'è. Sempre lo stesso oggetto: così l'icona non si ricompone per niente. */
+    val iconSpot: Modifier = Modifier.onPlaced { icon = it }
+
     /** L'icona sola, senza nome e margini: da lì parte l'apertura dell'app. */
     fun iconWindow(): Rect = icon?.takeIf { it.isAttached }?.boundsInWindow() ?: window
 }
@@ -1274,14 +1277,14 @@ private fun HomePage(
         val ch = maxHeight / vm.gridRows
         SideEffectCells(vm, cw, ch)
         // le icone tremolano solo sulle pagine che si vedono: le altre consumavano fotogrammi per niente
-        val onScreen by remember { derivedStateOf { abs(page - pagerState.currentPage - pagerState.currentPageOffsetFraction) < 1f } }
+        // (fuori dalla modifica resta fisso: cambiando a ogni scorrimento ricomponeva la pagina vicina e perdeva fotogrammi)
+        val onScreen by remember { derivedStateOf { !vm.editMode || abs(page - pagerState.currentPage - pagerState.currentPageOffsetFraction) < 1f } }
         for (item in vm.items) {
             if (item.page == page) {
                 key(item.id) {
                     val hidden = item.id in dragId
-                    val pos = slidingPlace(item, vm, page, hidden)
                     val leaving = vm.reorderPreview[item.id].let { it != null && it.first != page }
-                    val mod = Modifier.offset(cw * pos.x, ch * pos.y).alpha(if (leaving) 0.35f else 1f)
+                    val mod = slidingPlace(item, vm, page, hidden, cw, ch).alpha(if (leaving) 0.35f else 1f)
                         .then(if (s.pageEffect == "wave") Modifier.waveIcon(pagerState, page, item.x) else Modifier)
                     when (item) {
                         is AppItem -> GridItem(item, vm, host, cw, ch, s.showLabels, hidden, cb, onMenu, mod, onScreen = onScreen)
@@ -1299,15 +1302,18 @@ private fun HomePage(
 }
 
 /**
- * Posto (in celle) dove disegnare un elemento: segue l'accenno e l'anteprima dello spostamento con una molla
- * leggera, così se la destinazione cambia a metà il movimento continua. Chi è trascinato, o appena arrivato, è già al suo posto.
+ * Mette un elemento nella sua cella: segue l'accenno e l'anteprima dello spostamento con una molla leggera, così se la
+ * destinazione cambia a metà il movimento continua. Chi è trascinato, o appena arrivato, è già al suo posto.
+ * L'animazione si legge solo quando si posiziona: mentre le icone si muovono la pagina non si ricompone.
  */
 @Composable
-private fun slidingPlace(item: HomeItem, vm: LauncherViewModel, page: Int, hidden: Boolean): Offset {
+private fun slidingPlace(item: HomeItem, vm: LauncherViewModel, page: Int, hidden: Boolean, stepX: Dp, stepY: Dp): Modifier {
     val rp = vm.reorderPreview[item.id]?.takeIf { it.first == page }
     val hint = if (rp == null) vm.reorderHint[item.id] else null
+    // nella dock conta solo il posto: la direzione la danno i passi (uno dei due è zero)
+    val cellY = if (page < 0) item.x else item.y
     val goX = (rp?.second ?: item.x) + (hint?.first ?: 0f) * HINT_AMOUNT
-    val goY = (rp?.third ?: item.y) + (hint?.second ?: 0f) * HINT_AMOUNT
+    val goY = (rp?.let { if (page < 0) it.second else it.third } ?: cellY) + ((if (page < 0) hint?.first else hint?.second) ?: 0f) * HINT_AMOUNT
     val wasHidden = remember { booleanArrayOf(false) }
     val direct = hidden || wasHidden[0]
     androidx.compose.runtime.SideEffect { wasHidden[0] = hidden }
@@ -1315,9 +1321,13 @@ private fun slidingPlace(item: HomeItem, vm: LauncherViewModel, page: Int, hidde
     val spec: androidx.compose.animation.core.AnimationSpec<Float> =
         if (direct) androidx.compose.animation.core.snap()
         else androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f / (k * k), visibilityThreshold = 0.001f)
-    val tx by animateFloatAsState(goX, spec, label = "rx")
-    val ty by animateFloatAsState(goY, spec, label = "ry")
-    return if (direct) Offset(goX, goY) else Offset(tx, ty)
+    val tx = animateFloatAsState(goX, spec, label = "rx")
+    val ty = animateFloatAsState(goY, spec, label = "ry")
+    return Modifier.offset {
+        val x = if (direct) goX else tx.value
+        val y = if (direct) goY else ty.value
+        IntOffset((stepX.toPx() * x).roundToInt(), (stepY.toPx() * y).roundToInt())
+    }
 }
 
 @Composable
@@ -1373,7 +1383,7 @@ private fun Dock(
                                 cellW = maxWidth, cellH = chV,
                                 labels = false, scale = st.dockSize,
                                 hidden = item.id in dragId, cb = cb, onMenu = onMenu,
-                                modifier = Modifier.offset(0.dp, chV * slidingPlace(item, vm, -1, item.id in dragId).x)
+                                modifier = slidingPlace(item, vm, -1, item.id in dragId, 0.dp, chV)
                             )
                         }
                     }
@@ -1424,7 +1434,7 @@ private fun Dock(
                             hidden = item.id in dragId,
                             cb = cb,
                             onMenu = onMenu,
-                            modifier = Modifier.offset(cw * slidingPlace(item, vm, -1, item.id in dragId).x, 0.dp)
+                            modifier = slidingPlace(item, vm, -1, item.id in dragId, cw, 0.dp)
                         )
                     }
                 }
@@ -1701,7 +1711,7 @@ private fun BigFolderCell(
     val curFolder by rememberUpdatedState(folder)
     val edit = vm.editMode
     val iconSize = minOf(cellW * 0.64f, cellH * 0.64f) * s.iconScale
-    val minis = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(9) }
+    val minis = remember { List(9) { BoundsHolder() } }
     Box(modifier.size(cellW * 2, cellH * 2).padding(6.dp).onPlaced { cb.spots.put(folder.id, it) }) {
         Box(
             Modifier
@@ -1720,7 +1730,7 @@ private fun BigFolderCell(
                     val col = ((pos.x / holder.w) * 3f).toInt().coerceIn(0, 2)
                     val row = ((pos.y / holder.h) * 3f).toInt().coerceIn(0, 2)
                     val app = f.appIds.getOrNull(row * 3 + col)?.let { vm.apps[it] }
-                    if (app != null) host.launch(app, minis[row * 3 + col]?.takeIf { it.isAttached }?.boundsInWindow() ?: holder.window) else { vm.folderAnchor = holder.window; vm.openFolderId = f.folderId }
+                    if (app != null) host.launch(app, minis[row * 3 + col].icon?.takeIf { it.isAttached }?.boundsInWindow() ?: holder.window) else { vm.folderAnchor = holder.window; vm.openFolderId = f.folderId }
                 }
         ) {
             Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -1729,7 +1739,7 @@ private fun BigFolderCell(
                         for (c in 0 until 3) {
                             val a = folder.appIds.getOrNull(r * 3 + c)?.let { vm.apps[it] }
                             Box(Modifier.size(iconSize * 0.78f), contentAlignment = Alignment.Center) {
-                                if (a != null) AppIcon(a, iconSize * 0.78f, s.themedIcons, Modifier.onPlaced { minis[r * 3 + c] = it })
+                                if (a != null) AppIcon(a, iconSize * 0.78f, s.themedIcons, minis[r * 3 + c].iconSpot)
                             }
                         }
                     }

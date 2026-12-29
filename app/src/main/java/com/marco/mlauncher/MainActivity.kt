@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Perf.homeStarted()
         instanceNo = ++instances
         alive.add(java.lang.ref.WeakReference(this))
         // Primo avvio dopo un aggiornamento di MLauncher: lo segno nel registro e la Home riparte pulita
@@ -652,7 +653,11 @@ class MainActivity : ComponentActivity(), Host {
             val drawn = lastDrawAt >= resumedAt
             if (!drawn) problems.add("finestra non ridisegnata")
             if (problems.isEmpty()) {
-                if (afterUpdate && checkRound <= 2) AppLog.i("Avvio dopo l'aggiornamento: Home visibile (n. $instanceNo)")
+                if (afterUpdate) {
+                    AppLog.i("Avvio dopo l'aggiornamento: Home visibile (n. $instanceNo)")
+                    // verificato una volta, basta: prima questa riga tornava a ogni ritorno alla Home
+                    afterUpdate = false
+                }
                 return
             }
             // solo «non ridisegnata» al primo controllo: può essere normale (es. tornando da una finestra
