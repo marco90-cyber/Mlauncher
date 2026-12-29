@@ -176,6 +176,10 @@ class BoundsHolder {
     var window: Rect = Rect.Zero
     var w: Float = 1f
     var h: Float = 1f
+    var icon: androidx.compose.ui.layout.LayoutCoordinates? = null
+
+    /** L'icona sola, senza nome e margini: da lì parte l'apertura dell'app. */
+    fun iconWindow(): Rect = icon?.takeIf { it.isAttached }?.boundsInWindow() ?: window
 }
 
 
@@ -576,7 +580,13 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
             return@LaunchedEffect
         }
         if (h.hitId == null) return@LaunchedEffect
-        delay(if (moving) 200 else 450)
+        if (moving) delay(200)
+        else {
+            // prima un accenno: chi farà posto si muove appena
+            delay(120)
+            vm.showReorderHint(dd.item, h.cell.first, h.cell.second, h.cell.third)
+            delay(330)
+        }
         vm.showReorderPreview(dd.item, h.cell.first, h.cell.second, h.cell.third)
         Haptics.tick(view)
     }
@@ -735,7 +745,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                 if (vm.minusP <= 0f || vm.minusP >= 1f) return androidx.compose.ui.unit.Velocity.Zero
                 val open = if (abs(available.x) > 900f) available.x > 0f else vm.minusP > 0.35f
-                MinusAnim.settle(minusScope, vm, open)
+                MinusAnim.settle(minusScope, vm, open, available.x / vm.screenPx.width.coerceAtLeast(1))
                 return available
             }
         }
@@ -1268,24 +1278,10 @@ private fun HomePage(
         for (item in vm.items) {
             if (item.page == page) {
                 key(item.id) {
-                    // posizione animata: segue l'anteprima dello spostamento (150 ms, come Launcher3)
-                    val rp = vm.reorderPreview[item.id]
                     val hidden = item.id in dragId
-                    // l'elemento appena lasciato compare subito nel posto nuovo (niente viaggio dalla cella di partenza)
-                    val wasHidden = remember { booleanArrayOf(false) }
-                    val justDropped = wasHidden[0] && !hidden
-                    androidx.compose.runtime.SideEffect { wasHidden[0] = hidden }
-                    val goX = if (rp != null && rp.first == page) rp.second.toFloat() else item.x.toFloat()
-                    val goY = if (rp != null && rp.first == page) rp.third.toFloat() else item.y.toFloat()
-                    val moveSpec: androidx.compose.animation.core.AnimationSpec<Float> =
-                        if (justDropped || hidden) androidx.compose.animation.core.snap()
-                        else tween(Motion.REORDER, easing = Motion.Standard)
-                    val tx by animateFloatAsState(goX, moveSpec, label = "rx")
-                    val ty by animateFloatAsState(goY, moveSpec, label = "ry")
-                    val leaving = rp != null && rp.first != page
-                    // nascosto o appena arrivato: è già nel posto giusto, senza aspettare l'animazione
-                    val direct = hidden || justDropped
-                    val mod = Modifier.offset(cw * (if (direct) goX else tx), ch * (if (direct) goY else ty)).alpha(if (leaving) 0.35f else 1f)
+                    val pos = slidingPlace(item, vm, page, hidden)
+                    val leaving = vm.reorderPreview[item.id].let { it != null && it.first != page }
+                    val mod = Modifier.offset(cw * pos.x, ch * pos.y).alpha(if (leaving) 0.35f else 1f)
                         .then(if (s.pageEffect == "wave") Modifier.waveIcon(pagerState, page, item.x) else Modifier)
                     when (item) {
                         is AppItem -> GridItem(item, vm, host, cw, ch, s.showLabels, hidden, cb, onMenu, mod, onScreen = onScreen)
@@ -1300,6 +1296,28 @@ private fun HomePage(
         // anteprima pagine: un tocco sulla pagina la apre (le icone non si avviano)
         if (vm.showOverview) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { vm.showOverview = false } })
     }
+}
+
+/**
+ * Posto (in celle) dove disegnare un elemento: segue l'accenno e l'anteprima dello spostamento con una molla
+ * leggera, così se la destinazione cambia a metà il movimento continua. Chi è trascinato, o appena arrivato, è già al suo posto.
+ */
+@Composable
+private fun slidingPlace(item: HomeItem, vm: LauncherViewModel, page: Int, hidden: Boolean): Offset {
+    val rp = vm.reorderPreview[item.id]?.takeIf { it.first == page }
+    val hint = if (rp == null) vm.reorderHint[item.id] else null
+    val goX = (rp?.second ?: item.x) + (hint?.first ?: 0f) * HINT_AMOUNT
+    val goY = (rp?.third ?: item.y) + (hint?.second ?: 0f) * HINT_AMOUNT
+    val wasHidden = remember { booleanArrayOf(false) }
+    val direct = hidden || wasHidden[0]
+    androidx.compose.runtime.SideEffect { wasHidden[0] = hidden }
+    val k = vm.settings.animFactor
+    val spec: androidx.compose.animation.core.AnimationSpec<Float> =
+        if (direct) androidx.compose.animation.core.snap()
+        else androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f / (k * k), visibilityThreshold = 0.001f)
+    val tx by animateFloatAsState(goX, spec, label = "rx")
+    val ty by animateFloatAsState(goY, spec, label = "ry")
+    return if (direct) Offset(goX, goY) else Offset(tx, ty)
 }
 
 @Composable
@@ -1355,7 +1373,7 @@ private fun Dock(
                                 cellW = maxWidth, cellH = chV,
                                 labels = false, scale = st.dockSize,
                                 hidden = item.id in dragId, cb = cb, onMenu = onMenu,
-                                modifier = Modifier.offset(0.dp, chV * item.x)
+                                modifier = Modifier.offset(0.dp, chV * slidingPlace(item, vm, -1, item.id in dragId).x)
                             )
                         }
                     }
@@ -1406,7 +1424,7 @@ private fun Dock(
                             hidden = item.id in dragId,
                             cb = cb,
                             onMenu = onMenu,
-                            modifier = Modifier.offset(cw * item.x, 0.dp)
+                            modifier = Modifier.offset(cw * slidingPlace(item, vm, -1, item.id in dragId).x, 0.dp)
                         )
                     }
                 }
@@ -1553,7 +1571,7 @@ private fun GridItem(
                 .jiggle(edit && !hidden && onScreen, item.id.hashCode())
                 .itemGestures(item, vm, holder, cb, onMenu) {
                     when (val cur = curItem) {
-                        is AppItem -> vm.apps[cur.appId]?.let { a -> host.launch(a, holder.window) }
+                        is AppItem -> vm.apps[cur.appId]?.let { a -> host.launch(a, holder.iconWindow()) }
                         is FolderItem -> { vm.folderAnchor = holder.window; vm.openFolderId = cur.folderId }
                         else -> {}
                     }
@@ -1576,7 +1594,7 @@ private fun GridItem(
             Box(
                 Modifier
                     .size(iconSize)
-                    .onPlaced { cb.spots.put(item.id, it) }
+                    .onPlaced { cb.spots.put(item.id, it); holder.icon = it }
                     .drawBehind {
                         if (ring > 0.001f) {
                             val r = size.minDimension / 2f * 1.3f * (0.75f + 0.25f * ring)
@@ -1683,6 +1701,7 @@ private fun BigFolderCell(
     val curFolder by rememberUpdatedState(folder)
     val edit = vm.editMode
     val iconSize = minOf(cellW * 0.64f, cellH * 0.64f) * s.iconScale
+    val minis = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(9) }
     Box(modifier.size(cellW * 2, cellH * 2).padding(6.dp).onPlaced { cb.spots.put(folder.id, it) }) {
         Box(
             Modifier
@@ -1701,7 +1720,7 @@ private fun BigFolderCell(
                     val col = ((pos.x / holder.w) * 3f).toInt().coerceIn(0, 2)
                     val row = ((pos.y / holder.h) * 3f).toInt().coerceIn(0, 2)
                     val app = f.appIds.getOrNull(row * 3 + col)?.let { vm.apps[it] }
-                    if (app != null) host.launch(app, holder.window) else { vm.folderAnchor = holder.window; vm.openFolderId = f.folderId }
+                    if (app != null) host.launch(app, minis[row * 3 + col]?.takeIf { it.isAttached }?.boundsInWindow() ?: holder.window) else { vm.folderAnchor = holder.window; vm.openFolderId = f.folderId }
                 }
         ) {
             Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -1710,7 +1729,7 @@ private fun BigFolderCell(
                         for (c in 0 until 3) {
                             val a = folder.appIds.getOrNull(r * 3 + c)?.let { vm.apps[it] }
                             Box(Modifier.size(iconSize * 0.78f), contentAlignment = Alignment.Center) {
-                                if (a != null) AppIcon(a, iconSize * 0.78f, s.themedIcons)
+                                if (a != null) AppIcon(a, iconSize * 0.78f, s.themedIcons, Modifier.onPlaced { minis[r * 3 + c] = it })
                             }
                         }
                     }
@@ -1749,12 +1768,17 @@ private fun WidgetCell(
     val curCb by rememberUpdatedState(cb)
     val edit = vm.editMode
     // pressione lunga sul widget: si entra in modifica con il widget già selezionato (come Nova)
+    // il dito che ha fatto la pressione lunga è ancora giù: se si muove, il widget parte subito con lui
+    val grabbed = remember { booleanArrayOf(false) }
     val enterEdit: () -> Unit = {
         if (!vm.editMode) {
             Haptics.press(haptic)
             vm.editMode = true
         }
-        if (vm.editMode) vm.selectWidget(curItem.id)
+        if (vm.editMode) {
+            vm.selectWidget(curItem.id)
+            grabbed[0] = true
+        }
     }
     val cwPx = with(density) { cellW.toPx() }
     val chPx = with(density) { cellH.toPx() }
@@ -1762,6 +1786,21 @@ private fun WidgetCell(
     // il contenuto viene registrato in un layer: quando parte il trascinamento ne facciamo una foto
     val snapLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val snapScope = rememberCoroutineScope()
+    fun beginDrag(at: Offset) {
+        vm.selectedWidget = null
+        val id = curItem.id
+        snapScope.launch {
+            val bmp = try { snapLayer.toImageBitmap() } catch (e: Exception) { null }
+            vm.dragSnapshot = bmp?.let { id to it }
+        }
+        curCb.start(curItem, at)
+    }
+    // dopo lo spostamento il widget resta selezionato, con pallini, matita e cestino (come Nova)
+    fun finishDrag() {
+        val id = curItem.id
+        curCb.end()
+        if (vm.editMode && vm.items.any { it.id == id }) vm.selectWidget(id)
+    }
     // misura animata: quando cambiano le celle (ridimensionamento) il widget scorre nel posto nuovo, come in Launcher3
     val sizeSpec = tween<Float>((Motion.REORDER * vm.settings.animFactor).toInt().coerceAtLeast(1), easing = Motion.Standard)
     val animW by animateFloatAsState(item.spanX.toFloat(), sizeSpec, label = "wcw")
@@ -1801,6 +1840,39 @@ private fun WidgetCell(
             .size(cellW * animW, cellH * animH)
             .padding(horizontal = padH, vertical = padV)
             .onPlaced { cb.spots.put(item.id, it) }
+            // Pressione lunga e trascinamento in un gesto solo, senza alzare il dito. Letto nel primo passaggio: appena
+            // il widget è «preso» i movimenti non arrivano più al widget (che riceve un annullamento) né alle pagine.
+            .pointerInput(item.id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    grabbed[0] = false
+                    // già in modifica: ci pensa la cornice
+                    if (vm.editMode) return@awaitEachGesture
+                    var from: Offset? = null
+                    var started = false
+                    try {
+                        while (true) {
+                            val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) {
+                                if (started) c.consume()
+                                break
+                            }
+                            if (!grabbed[0]) continue
+                            val at = cb.spots.toRoot(curItem.id, c.position)
+                            val f = from ?: at.also { from = it }
+                            if (!started && (at - f).getDistance() > viewConfiguration.touchSlop) {
+                                started = true
+                                beginDrag(at)
+                            }
+                            if (started) curCb.move(at)
+                            c.consume()
+                        }
+                    } finally {
+                        if (started) finishDrag()
+                        grabbed[0] = false
+                    }
+                }
+            }
             .alpha(if (hidden) 0f else 1f)
     ) {
         Box(
@@ -1850,18 +1922,11 @@ private fun WidgetCell(
                         detectDragGesturesAfterLongPress(
                             onDragStart = { pos ->
                                 Haptics.press(haptic)
-                                vm.selectedWidget = null
-                                val id = curItem.id
-                                snapScope.launch {
-                                    val bmp = try { snapLayer.toImageBitmap() } catch (e: Exception) { null }
-                                    vm.dragSnapshot = bmp?.let { id to it }
-                                }
-                                curCb.start(curItem, holder.root + pos)
+                                beginDrag(holder.root + pos)
                             },
                             onDrag = { ch, _ -> curCb.move(holder.root + ch.position) },
-                            // dopo lo spostamento il widget resta selezionato, con pallini, matita e cestino (come Nova)
-                            onDragEnd = { val id = curItem.id; curCb.end(); if (vm.editMode && vm.items.any { it.id == id }) vm.selectWidget(id) },
-                            onDragCancel = { val id = curItem.id; curCb.end(); if (vm.editMode && vm.items.any { it.id == id }) vm.selectWidget(id) }
+                            onDragEnd = { finishDrag() },
+                            onDragCancel = { finishDrag() }
                         )
                     }
             )

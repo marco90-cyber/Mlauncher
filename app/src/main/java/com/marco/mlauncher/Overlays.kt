@@ -104,6 +104,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -149,14 +150,12 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
     // la cartella cresce dall'icona. Un solo valore di avanzamento letto solo in fase di disegno.
     val prog = remember { androidx.compose.animation.core.Animatable(0f) }
     val opening = folder != null
+    val progScope = rememberCoroutineScope()
     LaunchedEffect(opening) {
-        prog.animateTo(
-            if (opening) 1f else 0f,
-            tween(
-                ((if (opening) Motion.FOLDER else Motion.FOLDER_CLOSE) * s.animFactor).toInt(),
-                easing = Motion.Standard
-            )
-        )
+        // in uno scope a parte: se si richiude a metà, la nuova animazione continua dalla velocità di quella in corso
+        progScope.launch {
+            prog.glideTo(if (opening) 1f else 0f, ((if (opening) Motion.FOLDER else Motion.FOLDER_CLOSE) * s.animFactor).toInt(), Motion.Standard)
+        }
     }
     // letto in composizione solo come sì/no: la cartella non si ricompone a ogni fotogramma dell'animazione
     val animating by remember { androidx.compose.runtime.derivedStateOf { prog.value > 0.001f } }
@@ -383,7 +382,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                                         Haptics.tick(view)
                                                     } else if (dragging == null && !handedOff) {
                                                         vm.openFolderId = null
-                                                        host.launch(app, b.window)
+                                                        host.launch(app, b.iconWindow())
                                                     }
                                                 })
                                             }
@@ -457,7 +456,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Box {
-                                            AppIcon(app, folderIcon, s.themedIcons)
+                                            AppIcon(app, folderIcon, s.themedIcons, Modifier.onPlaced { b.icon = it })
                                             // lo stesso pallino della Home: dice quale app dentro la cartella ha le notifiche
                                             NotifBadge(BadgeStore.counts[app.pkg] ?: 0, s.badges, Modifier.align(Alignment.TopEnd))
                                         }
@@ -672,18 +671,23 @@ fun AppsOverlay(vm: LauncherViewModel, host: Host) {
         }
     }
     val prog = remember { androidx.compose.animation.core.Animatable(0f) }
+    val progScope = rememberCoroutineScope()
     LaunchedEffect(visible) {
-        try {
-            prog.animateTo(
-                if (visible) 1f else 0f,
-                tween(
-                    ((if (visible) Motion.ALL_APPS_OPEN else Motion.ALL_APPS_CLOSE) * s.animFactor).toInt().coerceAtLeast(1),
-                    easing = if (visible) Motion.EmphasizedDecelerate else Motion.EmphasizedAccelerate
+        // in uno scope a parte: riaprendo (o richiudendo) a metà si continua dalla velocità che aveva
+        progScope.launch {
+            try {
+                prog.glideTo(
+                    if (visible) 1f else 0f,
+                    ((if (visible) Motion.ALL_APPS_OPEN else Motion.ALL_APPS_CLOSE) * s.animFactor).toInt(),
+                    if (visible) Motion.EmphasizedDecelerate else Motion.EmphasizedAccelerate
                 )
-            )
-        } finally {
-            // animazione interrotta (app aperta, Home lasciata…): il cassetto chiuso non deve restare a metà
-            if (!visible) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { prog.snapTo(0f) }
+            } finally {
+                // animazione interrotta (app aperta, Home lasciata…): il cassetto chiuso non deve restare a metà.
+                // Se invece è stato riaperto ci pensa la nuova animazione (prima scattava a zero e ripartiva)
+                if (!visible && vm.overlay != Overlay.DRAWER) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { prog.snapTo(0f) }
+                }
+            }
         }
     }
     val idle by remember { androidx.compose.runtime.derivedStateOf { prog.value == 0f } }
@@ -703,7 +707,7 @@ fun AppsOverlay(vm: LauncherViewModel, host: Host) {
             .fillMaxSize()
             // chiuso: resta pronto ma fuori dallo schermo (non si disegna e non prende tocchi)
             // chiuso (e non in animazione): fuori dallo schermo, così non copre mai la Home né prende i suoi tocchi
-            .offset { if (!visibleRef.value && (!prog.isRunning || prog.value < 0.02f)) IntOffset(0, 100_000) else IntOffset.Zero }
+            .offset { if (!visibleRef.value && prog.value < 0.02f) IntOffset(0, 100_000) else IntOffset.Zero }
             .graphicsLayer {
                 val p = prog.value
                 alpha = (p * 1.6f).coerceIn(0f, 1f) * a
@@ -1352,7 +1356,7 @@ private fun DrawerApp(app: AppEntry, vm: LauncherViewModel, host: Host, forceGri
                 .clip(RoundedCornerShape(16.dp))
                 .drawerGestures(app, vm, bounds, onTap = {
                     vm.overlay = Overlay.NONE
-                    host.launch(app, bounds.window)
+                    host.launch(app, bounds.iconWindow())
                 }, onMenu = { menu = it })
                 .padding(vertical = (8f * st.drRowH).dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1360,13 +1364,13 @@ private fun DrawerApp(app: AppEntry, vm: LauncherViewModel, host: Host, forceGri
             val iconSz = drawerIconDp(st, LocalConfiguration.current.screenWidthDp, !listMode)
             if (listMode) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app, iconSz * 0.8f, st.themedIcons)
+                    AppIcon(app, iconSz * 0.8f, st.themedIcons, Modifier.onPlaced { bounds.icon = it })
                     Spacer(Modifier.width(16.dp))
                     Text(app.label, fontSize = (st.drLabelSize + 5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Box {
-                    AppIcon(app, iconSz, st.themedIcons)
+                    AppIcon(app, iconSz, st.themedIcons, Modifier.onPlaced { bounds.icon = it })
                     // puntino "nuova": app installata da poco e mai aperta
                     if (st.newAppDot && app.id in vm.newApps) {
                         Box(
@@ -1503,14 +1507,14 @@ private fun ResultCard(app: AppEntry, query: String, vm: LauncherViewModel, host
                 .drawerGestures(app, vm, bounds, onTap = {
                     vm.overlay = Overlay.NONE
                     vm.recordSearch(app.id)
-                    host.launch(app, bounds.window)
+                    host.launch(app, bounds.iconWindow())
                 }, onMenu = { menu = it })
         ) {
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = if (best) 16.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppIcon(app, iconSize, vm.settings.themedIcons)
+                AppIcon(app, iconSize, vm.settings.themedIcons, Modifier.onPlaced { bounds.icon = it })
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

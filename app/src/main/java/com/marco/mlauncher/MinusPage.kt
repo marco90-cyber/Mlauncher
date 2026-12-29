@@ -66,6 +66,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /** Animazione di apertura/chiusura della pagina dei feed (una sola alla volta). */
 object MinusAnim {
@@ -76,16 +77,17 @@ object MinusAnim {
         job = null
     }
 
-    fun settle(scope: kotlinx.coroutines.CoroutineScope, vm: LauncherViewModel, open: Boolean) {
+    /** Finisce il gesto; [velocity]: velocità del dito in pagine al secondo (positiva = verso l'apertura). */
+    fun settle(scope: kotlinx.coroutines.CoroutineScope, vm: LauncherViewModel, open: Boolean, velocity: Float = 0f) {
         cancel()
         if (!open) vm.minusEdit = false
         val from = vm.minusP
         val to = if (open) 1f else 0f
         if (from == to) return
         job = scope.launch {
-            animate(from, to, animationSpec = tween(((if (open) 320 else 260) * vm.settings.animFactor).toInt(), easing = Motion.EmphasizedDecelerate)) { v, _ ->
-                vm.minusP = v
-            }
+            // una molla che continua dalla velocità del dito: con una spinta decisa arriva prima
+            val sp = settleSpring((if (open) 380f else 320f) * vm.settings.animFactor)
+            animate(from, to, safeVelocity(from, to, velocity, sp.stiffness), sp) { v, _ -> vm.minusP = v.coerceIn(0f, 1f) }
         }
     }
 }
@@ -129,14 +131,20 @@ fun MinusPage(vm: LauncherViewModel, host: Host) {
                 .graphicsLayer { translationX = -(1f - p) * size.width }
                 .pointerInput(Unit) { detectTapGestures { } }
                 .pointerInput(Unit) {
-                    var lastDx = 0f
+                    // la pagina si sposta insieme al dito: la velocità si misura sul percorso, non sulla posizione locale
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    var path = 0f
                     detectHorizontalDragGestures(
-                        onDragStart = { MinusAnim.cancel(); lastDx = 0f },
-                        onDragEnd = { MinusAnim.settle(scope, vm, if (lastDx < -8f) false else vm.minusP > 0.6f) },
+                        onDragStart = { MinusAnim.cancel(); tracker.resetTracking(); path = 0f },
+                        onDragEnd = {
+                            val v = tracker.calculateVelocity().x
+                            MinusAnim.settle(scope, vm, if (abs(v) > 900f) v > 0f else vm.minusP > 0.6f, v / widthPx)
+                        },
                         onDragCancel = { MinusAnim.settle(scope, vm, vm.minusP > 0.5f) },
                         onHorizontalDrag = { ch, dx ->
                             ch.consume()
-                            lastDx = dx
+                            path += dx
+                            tracker.addPosition(ch.uptimeMillis, Offset(path, 0f))
                             vm.minusP = (vm.minusP + dx / widthPx).coerceIn(0f, 1f)
                         }
                     )

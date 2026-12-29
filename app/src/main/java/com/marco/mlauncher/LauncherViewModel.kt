@@ -783,7 +783,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var backProgress by mutableFloatStateOf(0f)
 
     /** icona che si ingrandisce mentre parte l'app (e la sua posizione sullo schermo) */
-    var launchZoom by mutableStateOf<Pair<ImageBitmap, androidx.compose.ui.geometry.Rect>?>(null)
+    var launchZoom by mutableStateOf<Pair<AppEntry, androidx.compose.ui.geometry.Rect>?>(null)
 
     /** avanzamento dell'animazione di ritorno (1 = ferma) */
     var returnP by mutableFloatStateOf(1f)
@@ -2807,37 +2807,61 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun hitAt(page: Int, x: Int, y: Int, exceptId: String?): HomeItem? =
         items.firstOrNull { it.id != exceptId && overlaps(it, page, x, y, 1, 1) }
 
-    /** Simula il rilascio senza cambiare niente e mostra dove si sposterebbero gli altri. */
-    fun showReorderPreview(dragged: HomeItem, page: Int, x: Int, y: Int, merge: Boolean = false) {
-        val saved = items.toList()
-        val pc = pageCount
-        dryRun = true
+    /** accenno: verso dove si sposterà ogni elemento (id -> direzione in celle, al massimo 1), prima dello spostamento vero */
+    val reorderHint = mutableStateMapOf<String, Pair<Float, Float>>()
+
+    /**
+     * Simula il rilascio e dice dove si sposterebbero gli altri. Si fa in una copia dello stato che poi si butta:
+     * prima si cambiava e rimetteva a posto la Home vera, ricomponendola tutta a ogni anteprima.
+     */
+    private fun simulateDrop(dragged: HomeItem, page: Int, x: Int, y: Int): Map<String, Triple<Int, Int, Int>> {
         val moved = HashMap<String, Triple<Int, Int, Int>>()
+        val copy = androidx.compose.runtime.snapshots.Snapshot.takeMutableSnapshot()
+        dryRun = true
         try {
-            // icona che arriva dal cassetto o da una cartella: per la simulazione la metto in lista
-            if (items.none { it.id == dragged.id }) items.add(dragged)
-            dropItem(dragged, page, x, y, merge)
-            val after = items.associateBy { it.id }
-            for (o in saved) {
-                if (o.id == dragged.id) continue
-                val n = after[o.id] ?: continue
-                if (n.page != o.page || n.x != o.x || n.y != o.y) moved[o.id] = Triple(n.page, n.x, n.y)
+            copy.enter {
+                val before = items.toList()
+                // icona che arriva dal cassetto o da una cartella: per la simulazione la metto in lista
+                if (items.none { it.id == dragged.id }) items.add(dragged)
+                dropItem(dragged, page, x, y, merge = false)
+                val after = items.associateBy { it.id }
+                for (o in before) {
+                    if (o.id == dragged.id) continue
+                    val n = after[o.id] ?: continue
+                    if (n.page != o.page || n.x != o.x || n.y != o.y) moved[o.id] = Triple(n.page, n.x, n.y)
+                }
             }
         } catch (e: Exception) {
             AppLog.quiet("anteprima dello spostamento", e)
             // anteprima non possibile
         } finally {
-            items.clear()
-            items.addAll(saved)
-            pageCount = pc
+            copy.dispose()
             dryRun = false
         }
+        return moved
+    }
+
+    /** Mostra dove si sposterebbero gli altri lasciando adesso. */
+    fun showReorderPreview(dragged: HomeItem, page: Int, x: Int, y: Int) {
+        val moved = simulateDrop(dragged, page, x, y)
+        reorderHint.clear()
         reorderPreview.clear()
         reorderPreview.putAll(moved)
     }
 
+    /** Accenno di Launcher3 (ReorderPreviewAnimation): chi farà posto si sposta appena nella sua direzione. */
+    fun showReorderHint(dragged: HomeItem, page: Int, x: Int, y: Int) {
+        val moved = simulateDrop(dragged, page, x, y)
+        reorderHint.clear()
+        for (o in items) {
+            val to = moved[o.id] ?: continue
+            if (to.first == o.page) reorderHint[o.id] = hintDirection(to.second - o.x, to.third - o.y)
+        }
+    }
+
     fun clearReorderPreview() {
         if (reorderPreview.isNotEmpty()) reorderPreview.clear()
+        if (reorderHint.isNotEmpty()) reorderHint.clear()
     }
 
     /** la Home è uscita dal primo piano: avvisa la schermata, che azzera trascinamenti e menu rimasti a metà */

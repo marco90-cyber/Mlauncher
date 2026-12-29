@@ -64,4 +64,26 @@ class PureLogicTest {
         val r = folderRadius(cellHalf = 120f, iconSize = 160f)
         assertTrue("oltre l'icona visibile, dentro la cella: $r", r > 0.92f * 80f && r < 120f)
     }
+
+    /** Molla smorzata critica: ripartendo con [safeVelocity] il valore non esce mai da 0-1. */
+    @Test fun reversedAnimation_staysInsideItsBounds() {
+        val w = kotlin.math.sqrt(settleSpring(300f).stiffness)
+        for (start in listOf(0.05f, 0.3f, 0.9f)) for (v in listOf(-30f, -5f, 4f, 30f)) for (target in listOf(0f, 1f)) {
+            val v0 = safeVelocity(start, target, v, w * w)
+            val a = start - target
+            val b = v0 + w * a
+            var t = 0f
+            while (t < 0.6f) {
+                val x = target + (a + b * t) * kotlin.math.exp(-w * t)
+                assertTrue("da $start a $target con $v: $x", x > -0.02f && x < 1.02f)
+                t += 0.004f
+            }
+        }
+    }
+
+    @Test fun hint_pointsWhereTheIconWillGo() {
+        assertEquals(1f to 0f, hintDirection(3, 0))
+        assertEquals(0f to -1f, hintDirection(0, -2))
+        assertEquals(0f to 0f, hintDirection(0, 0))
+    }
 }

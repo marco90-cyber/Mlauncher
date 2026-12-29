@@ -829,7 +829,7 @@ class MainActivity : ComponentActivity(), Host {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         try {
             if (vm.settings.launchAnim == "zoom" && bounds != null && bounds.width > 0f) {
-                vm.launchZoom = app.icon to androidx.compose.ui.geometry.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                vm.launchZoom = app to androidx.compose.ui.geometry.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 lateH.postDelayed({ vm.launchZoom = null }, 500)
             }
             val opts = if (bounds != null && bounds.width > 0f) {

@@ -51,6 +51,9 @@ class ItemSpots {
     fun center(id: String): Offset? =
         live(id)?.let { it.localToRoot(Offset(it.size.width / 2f, it.size.height / 2f)) }
 
+    /** Punto di un elemento (coordinate locali) riportato sullo schermo. */
+    fun toRoot(id: String, local: Offset): Offset = live(id)?.localToRoot(local) ?: local
+
     fun size(id: String): Size? =
         live(id)?.let { Size(it.size.width.toFloat(), it.size.height.toFloat()) }?.takeIf { it.minDimension > 0f }
 }
@@ -66,6 +69,15 @@ class DragState(val item: HomeItem, start: Offset, val origin: Offset? = null, v
 class Settling(val drag: DragState, val toId: String?, val into: Boolean) {
     val progress = Animatable(0f)
 }
+
+/** Direzione dell'accenno (lunghezza 1) per uno spostamento di [dx], [dy] celle. */
+fun hintDirection(dx: Int, dy: Int): Pair<Float, Float> {
+    val len = kotlin.math.hypot(dx.toFloat(), dy.toFloat())
+    return if (len == 0f) 0f to 0f else dx / len to dy / len
+}
+
+/** Quanto si sposta chi sta per fare posto, in frazione di cella (reorderPreviewAnimationMagnitude di Launcher3: 12% dell'icona). */
+const val HINT_AMOUNT = 0.08f
 
 private const val DROP_MIN_MS = 100
 private const val DROP_MAX_MS = 500
