@@ -95,7 +95,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -650,22 +649,22 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
     val minusScope = rememberCoroutineScope()
     val minusConn = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            fun w() = vm.screenPx.width.toFloat().coerceAtLeast(1f)
-            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (vm.minusP <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+            private fun drag(dx: Float): Offset {
+                val w = vm.screenPx.width.toFloat().coerceAtLeast(1f)
                 MinusAnim.cancel()
                 val before = vm.minusP
-                vm.minusP = (before + available.x / w()).coerceIn(0f, 1f)
-                return Offset((vm.minusP - before) * w(), 0f)
+                vm.minusP = (before + dx / w).coerceIn(0f, 1f)
+                return Offset((vm.minusP - before) * w, 0f)
+            }
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (vm.minusP <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                return drag(available.x)
             }
             override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                 if (!minusEnabled.value || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput ||
                     available.x <= 0f || pagerState.currentPage != 0
                 ) return Offset.Zero
-                MinusAnim.cancel()
-                val before = vm.minusP
-                vm.minusP = (before + available.x / w()).coerceIn(0f, 1f)
-                return Offset((vm.minusP - before) * w(), 0f)
+                return drag(available.x)
             }
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                 if (vm.minusP <= 0f || vm.minusP >= 1f) return androidx.compose.ui.unit.Velocity.Zero
@@ -1233,7 +1232,7 @@ private fun HomePage(
                     },
                     onLongPress = { off ->
                         if (!vm.editMode && !vm.showOverview) {
-                            if (Haptics.pressOn) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            Haptics.press(haptic)
                             onEmptyMenu(origin + off)
                         }
                     }
@@ -1324,7 +1323,6 @@ private fun Dock(
     onRect: (Rect) -> Unit,
     vertical: Boolean = false
 ) {
-    val cs = MaterialTheme.colorScheme
     val st = vm.settings
     // materiale (generale o della dock) e forma della dock
     val m = st.matOf("dock")
@@ -1455,7 +1453,7 @@ private fun Modifier.itemGestures(
             val slop = viewConfiguration.touchSlop
             detectDragGesturesAfterLongPress(
                 onDragStart = { pos ->
-                    if (Haptics.pressOn) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    Haptics.press(haptic)
                     lpPos = pos
                     started = false
                     if (vm.editMode) {
@@ -1753,7 +1751,7 @@ private fun WidgetCell(
     // pressione lunga sul widget: si entra in modifica con il widget già selezionato (come Nova)
     val enterEdit: () -> Unit = {
         if (!vm.editMode) {
-            if (Haptics.pressOn) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            Haptics.press(haptic)
             vm.editMode = true
         }
         if (vm.editMode) vm.selectWidget(curItem.id)
@@ -1850,7 +1848,7 @@ private fun WidgetCell(
                     .pointerInput(item.id) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { pos ->
-                                if (Haptics.pressOn) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                Haptics.press(haptic)
                                 vm.selectedWidget = null
                                 val id = curItem.id
                                 snapScope.launch {
@@ -2070,7 +2068,6 @@ internal fun QuickMenu(
     fading: Boolean = false,
     onDismiss: () -> Unit
 ) {
-    val cs = MaterialTheme.colorScheme
     // compare crescendo un poco; quando inizi a trascinare sparisce in dissolvenza (come Launcher3)
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(Motion.FADE, easing = Motion.EmphasizedDecelerate)) }
@@ -2292,9 +2289,7 @@ private fun pathIcon(name: String, d: String): androidx.compose.ui.graphics.vect
  */
 @Composable
 private fun PagesOverviewControls(vm: LauncherViewModel, host: Host, pagerState: PagerState, ov: Float, onAddPage: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     val view = androidx.compose.ui.platform.LocalView.current
-    val density = LocalDensity.current
     val page = pagerState.currentPage
     val isHome = vm.homePageIdx == page
     var askDelete by remember { mutableStateOf(-1) }

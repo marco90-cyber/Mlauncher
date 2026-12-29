@@ -2,7 +2,7 @@
 import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 # righe condivise da più pagine: le rimetto dove vengono chiamate, così la ricerca le trova in ognuna
-for name in ("ThemedIconRows",):
+for name in ("ThemedIconRows", "LightDarkRow", "SwitchStyleRow"):
     block = re.search(r'^(?:/\*\*[^\n]*\*/\n)?@Composable\nprivate fun %s\(.*?^\}\n' % name, src, re.M | re.S)
     if block:
         body = block.group().split("{\n", 1)[1].rsplit("}", 1)[0]
@@ -20,7 +20,7 @@ STR = r'"((?:[^"\\]|\\.)*)"'
 pat = re.compile(
     r'(?P<fun>^private fun (?P<fname>\w+)\()'
     r'|(?P<grp>\b(?:Group|OrientedGroup|SectionTitle)\(\s*' + STR.replace('(', '(?P<g>', 1) + ')'
-    r'|(?P<row>\b(?:SwitchRow|SliderRow|ChoiceRow)\(\s*' + STR.replace('(', '(?P<t>', 1) + r'(?:\s*,\s*(?:' + STR.replace('(', '(?P<h>', 1) + r'|null))?)'
+    r'|(?P<row>\b(?:SwitchRow|SliderRow|ChoiceRow|OpacityRow)\(\s*' + STR.replace('(', '(?P<t>', 1) + r'(?:\s*,\s*(?:' + STR.replace('(', '(?P<h>', 1) + r'|null))?)'
     r'|(?P<link>\bStyleLink\(\s*vm\s*,\s*' + STR.replace('(', '(?P<lt>', 1) + ')'
     r'|(?P<li>headlineContent\s*=\s*\{\s*Text\(\s*' + STR.replace('(', '(?P<it>', 1) + r'\s*[,)]'+ r')'
     , re.M)

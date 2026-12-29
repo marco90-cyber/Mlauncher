@@ -2,6 +2,8 @@ package com.marco.mlauncher
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 /** Feedback tattile centralizzato, disattivabile dalle impostazioni. */
 object Haptics {
@@ -11,7 +13,11 @@ object Haptics {
     @Volatile var onDrop: Boolean = true
     @Volatile var onTick: Boolean = true
     @Volatile var onPage: Boolean = true
-    val pressOn get() = enabled && onPress
+
+    /** Pressione lunga: inizio di un trascinamento, apertura di un menu. */
+    fun press(h: HapticFeedback) {
+        if (enabled && onPress) h.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
 
     /** Leggero: passaggio di pagina, passo di ridimensionamento, selezione. */
     fun tick(v: View) {

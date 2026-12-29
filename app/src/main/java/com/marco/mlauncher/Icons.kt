@@ -262,16 +262,12 @@ fun FolderIcon(folder: FolderItem, apps: Map<String, AppEntry>, iconSize: Dp, th
         else -> cs.surfaceContainerHighest.copy(alpha = 0.6f)
     }
     val bg = bg0.copy(alpha = bg0.alpha * LocalFolderOpacity.current / 100f)
-    val dock = LocalFolderDock.current
+    val dock = LocalFolderMat.current
     val shapeKey = LocalFolderShape.current
     val shape = folderShapeOf(shapeKey)
     val iconCorner = minOf((dock?.corner ?: 0).dp, iconSize * 0.38f)
     val base = Modifier.size(iconSize)
-    val look = when {
-        dock == null -> base.clip(shape).background(bg)
-        dock.style == "none" || dock.style == "tiles" -> base.dockTile(maxOf(dock.opacity, 50), dock.glass, iconCorner, shape)
-        else -> base.dockLook(if (dock.style == "bar") "pill" else dock.style, dock.opacity, dock.glass, iconCorner, shape)
-    }
+    val look = if (dock == null) base.clip(shape).background(bg) else base.matLook(dock, iconCorner, shape)
     Box(
         look.padding(iconSize * folderShapeInset(shapeKey))
     ) {

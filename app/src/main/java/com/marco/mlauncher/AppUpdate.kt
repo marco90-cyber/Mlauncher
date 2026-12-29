@@ -3,7 +3,6 @@ package com.marco.mlauncher
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -92,8 +91,7 @@ object AppUpdate {
     } catch (e: Exception) { "" }
 
     fun installedCode(ctx: Context): Long = try {
-        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
     } catch (e: Exception) { 0L }
 
     private fun tagToCode(tag: String): Long {
@@ -199,10 +197,9 @@ object AppUpdate {
         finalFile(ctx, r).delete()
     }
 
-    fun canInstall(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+    private fun canInstall(ctx: Context): Boolean = ctx.packageManager.canRequestPackageInstalls()
 
-    fun openInstallPermission(ctx: Context) {
+    private fun openInstallPermission(ctx: Context) {
         try {
             ctx.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
@@ -349,17 +346,12 @@ object AppUpdate {
             if (total > 0 && part.length() < total) throw IOException("Download interrotto")
             // Controllo che sia davvero un aggiornamento di questa app
             val info = ctx.packageManager.getPackageArchiveInfo(part.absolutePath, 0)
-            val newCode = when {
-                info == null -> -1L
-                Build.VERSION.SDK_INT >= 28 -> info.longVersionCode
-                else -> @Suppress("DEPRECATION") info.versionCode.toLong()
-            }
             if (info == null || info.packageName != ctx.packageName) {
                 part.delete()
                 setIf(id, State.Failed("Il file scaricato non è valido. Riprova.", r))
                 return
             }
-            if (newCode <= installedCode(ctx)) {
+            if (info.longVersionCode <= installedCode(ctx)) {
                 part.delete()
                 setIf(id, State.UpToDate(installedName(ctx)))
                 return

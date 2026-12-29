@@ -90,7 +90,7 @@ object MainWatchdog {
 
     /** Intestazione del registro: telefono, Android, versione e memoria. */
     fun deviceInfo(ctx: Context): String {
-        val ver = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { "?" }
+        val ver = AppUpdate.installedName(ctx).ifEmpty { "?" }
         if (app == null) app = ctx.applicationContext
         return "MLauncher $ver · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · " +
             "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" + memInfo().trim()

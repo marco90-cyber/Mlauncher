@@ -14,9 +14,9 @@ object MyTheme {
         "dockForm", "dockStyle", "dockOpacity", "dockGlass", "dockCorner",
         "folderBg", "folderOpacity", "folderShape", "folderBlur", "folderFollowDock",
         "indFollowDock", "pageIndicator", "glassIconStyle", "glassIconHighlight", "glassHighlight",
-        "minusStyle", "minusBlur", "minusDim", "searchStyle", "searchBlur", "searchDim", "searchLook",
+        "minusStyle", "minusBlur", "minusDim", "searchBlur", "searchDim", "searchLook",
         "drBg", "drOpacity", "drBgHue", "drBgSat", "drBgVal", "drSearchBg",
-        "accent", "fontKey", "wallMode", "wallDim", "wallBlur", "wallParallax", "iconPack"
+        "accent", "fontKey", "wallParallax", "iconPack"
     )
 
     private val EL_PARTS = listOf("follow", "style", "opacity", "glass", "corner")
@@ -36,16 +36,13 @@ object MyTheme {
 
     /** Valore attuale: dalla proprietà (anche se mai scritta, quindi di default) o, in mancanza, da quello salvato. */
     private fun read(s: LauncherSettings, dump: JSONObject, key: String): Any? {
-        for (n in listOf(key, key + "P")) {
-            val g = "get" + n.replaceFirstChar { it.uppercase() }
-            try {
-                val m = s.javaClass.declaredMethods.firstOrNull { it.name == g && it.parameterCount == 0 } ?: continue
-                m.isAccessible = true
-                val v = m.invoke(s)
-                if (v is Int || v is Boolean || v is String) return v
-            } catch (e: Exception) {
-                AppLog.quiet("lettura di $key per il tema", e)
-            }
+        val g = "get" + key.replaceFirstChar { it.uppercase() }
+        try {
+            val m = s.javaClass.declaredMethods.firstOrNull { it.name == g && it.parameterCount == 0 }
+            val v = m?.invoke(s)
+            if (v is Int || v is Boolean || v is String) return v
+        } catch (e: Exception) {
+            AppLog.quiet("lettura di $key per il tema", e)
         }
         return dump.optJSONObject(key)?.opt("v")
     }
@@ -78,7 +75,6 @@ object MyTheme {
                 else -> continue
             }
             if (k == "fontKey" && v != "default" && v != "custom" && APP_FONTS.none { it.key == v }) continue
-            if (k == "wallMode" && v != "system" && v != "custom") continue
             entry(v)?.let { out.put(k, it) }
         }
         return if (out.length() == 0) null else out

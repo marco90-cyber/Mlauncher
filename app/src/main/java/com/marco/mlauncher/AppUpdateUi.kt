@@ -77,40 +77,17 @@ private fun AppUpdateDialog(s: AppUpdate.State) {
                     is AppUpdate.State.Available -> ReleaseInfo(s.release)
                     is AppUpdate.State.Downloading -> {
                         Text(s.release.name, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(12.dp))
-                        Bar(s.done, s.total)
-                        Spacer(Modifier.height(8.dp))
-                        Text(AppUpdate.progressText(s.done, s.total, s.speed), style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Lo schermo resta acceso fino alla fine del download.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Progress(s.done, s.total, s.speed, "Lo schermo resta acceso fino alla fine del download.")
                     }
                     is AppUpdate.State.Paused -> {
                         Text(s.release.name, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(12.dp))
-                        Bar(s.done, s.total)
-                        Spacer(Modifier.height(8.dp))
-                        Text(AppUpdate.progressText(s.done, s.total), style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Tocca «Riprendi» per continuare da dove si è fermato.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Progress(s.done, s.total, hint = "Tocca «Riprendi» per continuare da dove si è fermato.")
                     }
                     is AppUpdate.State.Ready ->
                         Text("${s.release.name} è stata scaricata. Tocca «Installa» e conferma nella finestra di Android.")
                     is AppUpdate.State.Failed -> {
                         Text(s.message)
-                        if (s.release != null && s.done > 0) {
-                            Spacer(Modifier.height(12.dp))
-                            Bar(s.done, s.total)
-                            Spacer(Modifier.height(8.dp))
-                            Text(AppUpdate.progressText(s.done, s.total), style = MaterialTheme.typography.bodySmall)
-                        }
+                        if (s.release != null && s.done > 0) Progress(s.done, s.total)
                     }
                 }
             }
@@ -148,6 +125,19 @@ private fun AppUpdateDialog(s: AppUpdate.State) {
             }
         },
     )
+}
+
+/** Barra del download con i MB scaricati e, se serve, una riga di spiegazione. */
+@Composable
+private fun Progress(done: Long, total: Long, speed: Long = -1, hint: String? = null) {
+    Spacer(Modifier.height(12.dp))
+    Bar(done, total)
+    Spacer(Modifier.height(8.dp))
+    Text(AppUpdate.progressText(done, total, speed), style = MaterialTheme.typography.bodySmall)
+    if (hint != null) {
+        Spacer(Modifier.height(4.dp))
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable

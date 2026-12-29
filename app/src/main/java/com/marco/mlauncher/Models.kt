@@ -188,13 +188,13 @@ class LauncherSettings(private val sp: SharedPreferences) {
     private var iconScaleP by mutableStateOf(sp.getFloat("iconScale", 1f))
     private var iconScaleL by mutableStateOf(sp.getFloat("iconScale_l", sp.getFloat("iconScale", 1f)))
     val iconScale: Float get() = if (landscape) iconScaleL else iconScaleP
-    private var showLabelsP by mutableStateOf(sp.getBoolean("showLabels", true))
-    val showLabels: Boolean get() = showLabelsP
+    var showLabels by mutableStateOf(sp.getBoolean("showLabels", true))
+        private set
     var themedIcons by mutableStateOf(sp.getBoolean("themedIcons", false))
         private set
     // l'effetto "Rotazione" è stato tolto: chi l'aveva passa a Scorrimento
-    private var pageEffectP by mutableStateOf((sp.getString("pageEffect", "slide") ?: "slide").let { if (it == "rotate") "slide" else it })
-    val pageEffect: String get() = pageEffectP
+    var pageEffect by mutableStateOf((sp.getString("pageEffect", "slide") ?: "slide").let { if (it == "rotate") "slide" else it })
+        private set
     var animSpeed by mutableIntStateOf(sp.getInt("animSpeed", 1))
         private set
     var uninstallAnim by mutableStateOf(sp.getString("uninstallAnim", "boom") ?: "boom")
@@ -212,17 +212,17 @@ class LauncherSettings(private val sp: SharedPreferences) {
     val dockSlots: Int get() = if (landscape) dockSlotsL else dockSlotsP
     fun dockSlotsOf(l: Boolean) = if (l) dockSlotsL else dockSlotsP
     private fun dockStyleOk(it: String) = if (it in listOf("liquid", "glass", "pill", "fluent", "sense", "bar", "tiles", "none")) it else "glass"
-    private var dockStyleP by mutableStateOf(dockStyleOk(sp.getString("dockStyle", "glass") ?: "glass"))
-    val dockStyle: String get() = dockStyleP
-    private var dockOpacityP by mutableStateOf(sp.getInt("dockOpacity", 60))
-    val dockOpacity: Int get() = dockOpacityP
-    private var dockGlassP by mutableStateOf(sp.getBoolean("dockGlass", true))
-    val dockGlass: Boolean get() = dockGlassP
+    var dockStyle by mutableStateOf(dockStyleOk(sp.getString("dockStyle", "glass") ?: "glass"))
+        private set
+    var dockOpacity by mutableStateOf(sp.getInt("dockOpacity", 60))
+        private set
+    var dockGlass by mutableStateOf(sp.getBoolean("dockGlass", true))
+        private set
     private var dockSizeP by mutableStateOf(sp.getFloat("dockSize", 1f))
     private var dockSizeL by mutableStateOf(sp.getFloat("dockSize_l", sp.getFloat("dockSize", 1f)))
     val dockSize: Float get() = if (landscape) dockSizeL else dockSizeP
-    private var dockCornerP by mutableStateOf(sp.getInt("dockCorner", 30))
-    val dockCorner: Int get() = dockCornerP
+    var dockCorner by mutableStateOf(sp.getInt("dockCorner", 30))
+        private set
     var haptics by mutableStateOf(sp.getBoolean("haptics", true))
     /** quanto dura la pressione lunga rispetto al tempo del sistema (1 = come il sistema), idea da ARK-launcher */
     var longPressScale by mutableStateOf(sp.getFloat("longPressScale", 1f))
@@ -240,12 +240,12 @@ class LauncherSettings(private val sp: SharedPreferences) {
         "bar" -> "pill"; "tiles" -> "glass"; "tinted", "dark" -> "glass"; "solid" -> "fluent"; else -> st
     }
     /** materiale generale: liquid, glass, pill (tonale), fluent, sense, none */
-    var matStyle by mutableStateOf(legacyMat(sp.getString("matStyle", null) ?: dockStyleP))
-    var matOpacity by mutableStateOf(sp.getInt("matOpacity", dockOpacityP))
-    var matGlass by mutableStateOf(sp.getBoolean("matGlass", dockGlassP))
-    var matCorner by mutableStateOf(sp.getInt("matCorner", dockCornerP))
+    var matStyle by mutableStateOf(legacyMat(sp.getString("matStyle", null) ?: dockStyle))
+    var matOpacity by mutableStateOf(sp.getInt("matOpacity", dockOpacity))
+    var matGlass by mutableStateOf(sp.getBoolean("matGlass", dockGlass))
+    var matCorner by mutableStateOf(sp.getInt("matCorner", dockCorner))
     /** forma della dock: "float" (fluttuante), "bar" (a tutta larghezza), "tiles" (tessere) */
-    var dockForm by mutableStateOf(sp.getString("dockForm", null) ?: when (dockStyleP) { "bar" -> "bar"; "tiles" -> "tiles"; else -> "float" })
+    var dockForm by mutableStateOf(sp.getString("dockForm", null) ?: when (dockStyle) { "bar" -> "bar"; "tiles" -> "tiles"; else -> "float" })
     /** scelte dei singoli elementi: el_<elemento>_follow / _style / _opacity / _glass / _corner */
     private val el = androidx.compose.runtime.mutableStateMapOf<String, Any>().apply {
         sp.all.forEach { (k, v) -> if (k.startsWith("el_") && v != null) put(k, v) }
@@ -264,16 +264,16 @@ class LauncherSettings(private val sp: SharedPreferences) {
     }
 
     private fun elStyleDefault(e: String) = when (e) {
-        "dock" -> legacyMat(dockStyleP)
+        "dock" -> legacyMat(dockStyle)
         "panels" -> if (minusStyle == "glass") "glass" else "standard"
         else -> "standard"
     }
 
     fun elFollow(e: String): Boolean = (el["el_${e}_follow"] as? Boolean) ?: elFollowDefault(e)
     fun elStyle(e: String): String = (el["el_${e}_style"] as? String)?.let { legacyMat(it) } ?: elStyleDefault(e)
-    fun elOpacity(e: String): Int = (el["el_${e}_opacity"] as? Int) ?: (if (e == "dock") dockOpacityP else matOpacity)
-    fun elGlass(e: String): Boolean = (el["el_${e}_glass"] as? Boolean) ?: (if (e == "dock") dockGlassP else matGlass)
-    fun elCorner(e: String): Int = (el["el_${e}_corner"] as? Int) ?: (if (e == "dock") dockCornerP else matCorner)
+    fun elOpacity(e: String): Int = (el["el_${e}_opacity"] as? Int) ?: (if (e == "dock") dockOpacity else matOpacity)
+    fun elGlass(e: String): Boolean = (el["el_${e}_glass"] as? Boolean) ?: (if (e == "dock") dockGlass else matGlass)
+    fun elCorner(e: String): Int = (el["el_${e}_corner"] as? Int) ?: (if (e == "dock") dockCorner else matCorner)
 
     /** Materiale da usare per un elemento della Home: quello generale o il suo. */
     fun matOf(e: String): Mat =
@@ -301,7 +301,6 @@ class LauncherSettings(private val sp: SharedPreferences) {
     var searchLook by mutableStateOf(sp.getString("searchLook", "minus") ?: "minus")
     /** usa contenitore, sfocatura e velo della pagina dei feed */
     var searchSame by mutableStateOf(sp.getBoolean("searchSame", true))
-    var searchStyle by mutableStateOf(sp.getString("searchStyle", "dock") ?: "dock")
     var searchBlur by mutableStateOf(sp.getInt("searchBlur", 24))
     var searchDim by mutableStateOf(sp.getInt("searchDim", 30))
     var searchSuggest by mutableStateOf(sp.getBoolean("searchSuggest", true))
@@ -331,10 +330,6 @@ class LauncherSettings(private val sp: SharedPreferences) {
     var returnOnUnlock by mutableStateOf(sp.getBoolean("returnOnUnlock", true))
     var returnBounce by mutableStateOf(sp.getBoolean("returnBounce", true))
     var returnWallZoom by mutableStateOf(sp.getBoolean("returnWallZoom", true))
-    /** sfondo: "system" (quello di Android) o "custom" (scelto e disegnato da MLauncher) */
-    var wallMode by mutableStateOf(sp.getString("wallMode", "system") ?: "system")
-    var wallDim by mutableIntStateOf(sp.getInt("wallDim", 0))
-    var wallBlur by mutableIntStateOf(sp.getInt("wallBlur", 0))
     var wallParallax by mutableStateOf(sp.getBoolean("wallParallax", true))
     /** profondità: sfondo e icone si muovono inclinando il telefono */
     var tilt by mutableStateOf(sp.getBoolean("tilt", false))
@@ -375,12 +370,12 @@ class LauncherSettings(private val sp: SharedPreferences) {
     private var drIconP by mutableStateOf(sp.getFloat("drIcon", 1f))
     private var drIconL by mutableStateOf(sp.getFloat("drIcon_l", sp.getFloat("drIcon", 1f)))
     val drIcon: Float get() = if (landscape) drIconL else drIconP
-    private var drLabelsP by mutableStateOf(sp.getBoolean("drLabels", true))
-    val drLabels: Boolean get() = drLabelsP
-    private var drLabelSizeP by mutableStateOf(sp.getInt("drLabelSize", 11))
-    val drLabelSize: Int get() = drLabelSizeP
-    private var drTwoLineP by mutableStateOf(sp.getBoolean("drTwoLine", false))
-    val drTwoLine: Boolean get() = drTwoLineP
+    var drLabels by mutableStateOf(sp.getBoolean("drLabels", true))
+        private set
+    var drLabelSize by mutableStateOf(sp.getInt("drLabelSize", 11))
+        private set
+    var drTwoLine by mutableStateOf(sp.getBoolean("drTwoLine", false))
+        private set
     var drBg by mutableStateOf(sp.getString("drBg", "surface") ?: "surface")
     var drOpacity by mutableStateOf(sp.getInt("drOpacity", 97))
     var drSearchBar by mutableStateOf(sp.getBoolean("drSearchBar", true))
@@ -438,10 +433,10 @@ class LauncherSettings(private val sp: SharedPreferences) {
     var folderShape by mutableStateOf(sp.getString("folderShape", "squircle") ?: "squircle")
     var folderCols by mutableStateOf(sp.getInt("folderCols", 3))
         private set
-    private var pageIndicatorP by mutableStateOf(sp.getString("pageIndicator", "pill") ?: "pill")
-    val pageIndicator: String get() = pageIndicatorP
-    private var searchBarP by mutableStateOf(sp.getString("searchBar", "home") ?: "home")
-    val searchBar: String get() = searchBarP
+    var pageIndicator by mutableStateOf(sp.getString("pageIndicator", "pill") ?: "pill")
+        private set
+    var searchBar by mutableStateOf(sp.getString("searchBar", "home") ?: "home")
+        private set
     var badges by mutableStateOf(sp.getString("badges", "off") ?: "off")
         private set
     var stackAutoRotate by mutableStateOf(sp.getBoolean("stackAutoRotate", true))
@@ -475,9 +470,9 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "cols" -> if (landscape) colsL = value as Int else colsP = value as Int
             "rows" -> if (landscape) rowsL = value as Int else rowsP = value as Int
             "iconScale" -> if (landscape) iconScaleL = value as Float else iconScaleP = value as Float
-            "showLabels" -> showLabelsP = value as Boolean
+            "showLabels" -> showLabels = value as Boolean
             "themedIcons" -> themedIcons = value as Boolean
-            "pageEffect" -> pageEffectP = value as String
+            "pageEffect" -> pageEffect = value as String
             "animSpeed" -> animSpeed = value as Int
             "uninstallAnim" -> uninstallAnim = value as String
             "theme" -> theme = value as String
@@ -485,11 +480,11 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "swipeUp" -> swipeUp = value as String
             "autoAddNew" -> autoAddNew = value as Boolean
             "dockSlots" -> if (landscape) dockSlotsL = value as Int else dockSlotsP = value as Int
-            "dockStyle" -> dockStyleP = value as String
-            "dockOpacity" -> dockOpacityP = value as Int
-            "dockGlass" -> dockGlassP = value as Boolean
+            "dockStyle" -> dockStyle = value as String
+            "dockOpacity" -> dockOpacity = value as Int
+            "dockGlass" -> dockGlass = value as Boolean
             "dockSize" -> if (landscape) dockSizeL = value as Float else dockSizeP = value as Float
-            "dockCorner" -> dockCornerP = value as Int
+            "dockCorner" -> dockCorner = value as Int
             "haptics" -> haptics = value as Boolean
             "hapPress" -> hapPress = value as Boolean
             "hapDrop" -> hapDrop = value as Boolean
@@ -497,7 +492,7 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "hapPage" -> hapPage = value as Boolean
             "shakeTidy" -> shakeTidy = value as Boolean
             "accent" -> accent = value as String
-            "matStyle" -> matStyle = value as String
+            "matStyle" -> matStyle = legacyMat(value as String)
             "matOpacity" -> matOpacity = value as Int
             "matGlass" -> matGlass = value as Boolean
             "matCorner" -> matCorner = value as Int
@@ -520,7 +515,6 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "longPressScale" -> longPressScale = value as Float
             "dockBottom" -> dockBottom = value as Int
             "searchSame" -> searchSame = value as Boolean
-            "searchStyle" -> searchStyle = value as String
             "searchBlur" -> searchBlur = value as Int
             "searchDim" -> searchDim = value as Int
             "searchSuggest" -> searchSuggest = value as Boolean
@@ -538,9 +532,6 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "returnOnUnlock" -> returnOnUnlock = value as Boolean
             "returnBounce" -> returnBounce = value as Boolean
             "returnWallZoom" -> returnWallZoom = value as Boolean
-            "wallMode" -> wallMode = value as String
-            "wallDim" -> wallDim = value as Int
-            "wallBlur" -> wallBlur = value as Int
             "wallParallax" -> wallParallax = value as Boolean
             "liquid" -> liquid = value as Boolean
             "autoBackup" -> autoBackup = value as Boolean
@@ -563,9 +554,9 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "drCols" -> if (landscape) drColsL = value as Int else drColsP = value as Int
             "drRowH" -> if (landscape) drRowHL = value as Float else drRowHP = value as Float
             "drIcon" -> if (landscape) drIconL = value as Float else drIconP = value as Float
-            "drLabels" -> drLabelsP = value as Boolean
-            "drLabelSize" -> drLabelSizeP = value as Int
-            "drTwoLine" -> drTwoLineP = value as Boolean
+            "drLabels" -> drLabels = value as Boolean
+            "drLabelSize" -> drLabelSize = value as Int
+            "drTwoLine" -> drTwoLine = value as Boolean
             "drBg" -> drBg = value as String
             "drOpacity" -> drOpacity = value as Int
             "drSearchBar" -> drSearchBar = value as Boolean
@@ -602,8 +593,8 @@ class LauncherSettings(private val sp: SharedPreferences) {
             "folderBg" -> folderBg = value as String
             "folderShape" -> folderShape = value as String
             "folderCols" -> folderCols = value as Int
-            "pageIndicator" -> pageIndicatorP = value as String
-            "searchBar" -> searchBarP = value as String
+            "pageIndicator" -> pageIndicator = value as String
+            "searchBar" -> searchBar = value as String
             "badges" -> badges = value as String
             "stackAutoRotate" -> stackAutoRotate = value as Boolean
             "iconPack" -> iconPack = value as String

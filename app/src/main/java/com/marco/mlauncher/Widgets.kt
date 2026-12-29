@@ -269,6 +269,19 @@ private fun Dp.asSp(): TextUnit = with(LocalDensity.current) { this@asSp.toSp() 
 //  Orologio
 // ---------------------------------------------------------------------
 
+/** L'ora di adesso, aggiornata a ogni minuto (o a ogni secondo) appena scatta. */
+@Composable
+internal fun rememberNow(seconds: Boolean = false): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(seconds) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(if (seconds) 1000L - now % 1000L + 5L else 60_000L - now % 60_000L + 30L)
+        }
+    }
+    return now
+}
+
 /** Stili del widget orologio. */
 val CLOCK_STYLES = listOf(
     "tonal" to "Tonale",
@@ -285,13 +298,7 @@ fun ClockWidget(vm: LauncherViewModel, host: Host, onLongPress: () -> Unit, modi
     val st = vm.settings
     val style = styleOverride ?: st.clockStyle
     val seconds = st.clockSeconds
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(seconds) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(if (seconds) 1000L - (now % 1000L) + 5L else 60_000L - (now % 60_000L) + 30L)
-        }
-    }
+    val now = rememberNow(seconds)
     val is24 = DateFormat.is24HourFormat(ctx)
     val date = Date(now)
     val loc = Locale.getDefault()
@@ -775,13 +782,7 @@ fun StackContent(
 @Composable
 fun AnalogClockWidget(host: Host, onLongPress: () -> Unit, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(60_000L - (now % 60_000L) + 30L)
-        }
-    }
+    val now = rememberNow()
     val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
     val hour = cal.get(java.util.Calendar.HOUR) + cal.get(java.util.Calendar.MINUTE) / 60f
     val minute = cal.get(java.util.Calendar.MINUTE).toFloat()

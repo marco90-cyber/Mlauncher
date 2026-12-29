@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.TransformOrigin
@@ -127,10 +126,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun FolderOverlay(vm: LauncherViewModel, host: Host) {
     val id = vm.openFolderId
-    val folder = vm.items.firstOrNull { it is FolderItem && it.folderId == id } as? FolderItem
+    val folder = vm.folderById(id)
     // cartella appena toccata: si prepara nascosta prima dell'apertura
     val preId = vm.folderPreload
-    val pre = if (folder == null && preId != null) vm.items.firstOrNull { it is FolderItem && it.folderId == preId } as? FolderItem else null
+    val pre = if (folder == null) vm.folderById(preId) else null
     LaunchedEffect(preId, folder != null) {
         if (folder != null) vm.folderPreload = null
         else if (preId != null) {
@@ -143,7 +142,6 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
     if (folder != null) last = folder
     val shown = folder ?: pre ?: last
     val s = vm.settings
-    val dur = (240 * s.animFactor).toInt()
     val ctx = LocalContext.current
 
     // animazione come in Lawnchair (FolderAnimationManager): 200 ms, curva standard Material,
@@ -256,30 +254,25 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                     }
                 ) {
                 // la cartella aperta ha lo stesso materiale di menu e pulsanti
-                val dockSpec = vm.settings.matOf("menus").let { m -> if (m.plain) null else DockLookSpec(m.style, m.opacity, m.glass, m.corner) }
-                val followDock = dockSpec != null && dockSpec.style != "none" && dockSpec.style != "tiles"
+                val menuMat = vm.settings.matOf("menus").takeUnless { it.plain }
                 val csF = MaterialTheme.colorScheme
                 // sfondo vero dietro la cartella, con il velo scuro che la accompagna
                 val behind = overColor(Color.Black, 0.18f, backdropTone(toneRect))
-                val liquidF = dockSpec != null && followDock && dockSpec.style == "liquid"
+                val liquidF = menuMat?.style == "liquid"
                 // vetro liquido: testo scuro solo se dietro è chiaro (il velo del vetro si adegua)
                 val liquidDark = liquidF && bestTextOn(overColor(Color.White, 0.12f, behind)) != Color.White
-                val fgColor = if (dockSpec != null && followDock) {
-                    val st = if (dockSpec.style == "bar") "pill" else dockSpec.style
-                    val base = when (st) {
-                        "fluent" -> fluentBase(fluentDark())
-                        "sense" -> SENSE_BASE
-                        "pill" -> csF.surfaceContainer
-                        else -> Color.White
-                    }
-                    if (st == "liquid") (if (liquidDark) Color(0xFF15171C) else Color.White)
-                    else folderTextColor(st, dockSpec.opacity, dockSpec.glass, base, csF.surfaceContainerHigh, behind)
-                } else csF.onSurface
+                val fgColor = when {
+                    menuMat == null -> csF.onSurface
+                    liquidF -> if (liquidDark) Color(0xFF15171C) else Color.White
+                    else -> bestTextOn(
+                        matPanelColor(menuMat.style, maxOf(menuMat.opacity, 40), menuMat.glass, overColor(csF.surfaceContainerHigh, 0.72f, behind))
+                    )
+                }
                 androidx.compose.runtime.CompositionLocalProvider(LocalGlassDarkText provides liquidDark) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = if (followDock) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
-                    shadowElevation = if (followDock) 0.dp else 12.dp,
+                    color = if (menuMat != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                    shadowElevation = if (menuMat != null) 0.dp else 12.dp,
                     modifier = Modifier
                         .width(cardW)
                         // prima di vetro e sfondo: così anche lo sfondo della cartella si rimpicciolisce e svanisce
@@ -313,15 +306,12 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                             }
                         }
                         .then(
-                            if (dockSpec != null && followDock)
+                            if (menuMat != null)
                                 // base opaca sotto il vetro: la cartella resta leggibile anche con la dock molto trasparente
                                 Modifier
                                     .clip(RoundedCornerShape(28.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (dockSpec.style == "liquid") 0f else 0.72f))
-                                    .dockLook(
-                                        if (dockSpec.style == "bar") "pill" else dockSpec.style,
-                                        maxOf(dockSpec.opacity, 40), dockSpec.glass, 28.dp
-                                    )
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (liquidF) 0f else 0.72f))
+                                    .matLook(menuMat, 28.dp, minOpacity = 40)
                             else Modifier
                         )
                         .onGloballyPositioned { cardRect = it.boundsInRoot() }
@@ -402,7 +392,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                                 val slop = viewConfiguration.touchSlop
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { pos ->
-                                                        if (Haptics.pressOn) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        Haptics.press(haptic)
                                                         lpPos = pos
                                                         started = false
                                                     },
@@ -536,7 +526,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                                         .pointerInput(folderId) {
                                             detectTapGestures(onLongPress = {
                                                 if (!vm.blockedByLock()) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    Haptics.press(haptic)
                                                     editingName = true
                                                 }
                                             })
@@ -600,7 +590,7 @@ fun FolderOverlay(vm: LauncherViewModel, host: Host) {
                             }
                             // ⋮ con le opzioni della cartella (come Nova)
                             var folderMenu by remember(folderId) { mutableStateOf(false) }
-                            val fItem = vm.items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem
+                            val fItem = vm.folderById(folderId)
                             Box {
                                 IconButton(onClick = { folderMenu = true }) {
                                     Icon(Icons.Default.MoreVert, contentDescription = "Opzioni della cartella", tint = fgColor)
@@ -820,7 +810,6 @@ private fun DrawerContent(vm: LauncherViewModel, host: Host, query: String, acti
         if (!active) vm.drawerScroll = gridState.firstVisibleItemIndex
         else if (!s.drRemember && gridState.firstVisibleItemIndex != 0) gridState.scrollToItem(0)
     }
-    val scope = rememberCoroutineScope()
     val searchOnly = s.homeMode == "all"
     val list = remember(query, vm.sortedApps, vm.hidden.toList(), s.drSort) {
         val base = when (s.drSort) {
@@ -883,12 +872,7 @@ private fun DrawerContent(vm: LauncherViewModel, host: Host, query: String, acti
     val surfaceColor = when {
         minusLook -> cs.surface.copy(alpha = searchVeil)
         matDrawer -> {
-            val (base, a0) = when (dm.style) {
-                "fluent" -> fluentBase(fluentDark()) to FLUENT_ALPHA
-                "sense" -> SENSE_BASE to SENSE_ALPHA
-                "pill" -> cs.surfaceContainer to 0.85f
-                else -> Color.White to 0.22f
-            }
+            val (base, a0) = matBase(dm.style, glassAlpha = 0.22f)
             base.copy(alpha = (a0 * dm.opacity / 60f).coerceIn(0.12f, 1f))
         }
         else -> bgColor.copy(alpha = s.drOpacity / 100f)
@@ -1347,7 +1331,6 @@ private fun DrawerApp(app: AppEntry, vm: LauncherViewModel, host: Host, forceGri
     val listMode = st.drLayout == "list" && !forceGrid
     var menu by remember { mutableStateOf(false) }
     val bounds = remember { BoundsHolder() }
-    val ctx = LocalContext.current
     Box {
         Column(
             Modifier
@@ -1400,11 +1383,6 @@ private fun DrawerApp(app: AppEntry, vm: LauncherViewModel, host: Host, forceGri
                 }
             }
         }
-        // il cassetto resta pronto anche da chiuso: alla chiusura il menu dell'app si chiude
-        if (menu) LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { vm.overlay }.first { it != Overlay.DRAWER }
-            menu = false
-        }
         AppMenu(app, menu, { menu = false }, vm, host)
     }
 }
@@ -1430,6 +1408,11 @@ fun SettingsOverlay(vm: LauncherViewModel, host: Host) {
 @Composable
 private fun AppMenu(app: AppEntry, expanded: Boolean, onDismiss: () -> Unit, vm: LauncherViewModel, host: Host) {
     val ctx = LocalContext.current
+    // il cassetto resta pronto anche da chiuso: alla chiusura il menu dell'app si chiude
+    if (expanded) LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { vm.overlay }.first { it != Overlay.DRAWER }
+        onDismiss()
+    }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text("Aggiungi alla Home") },
@@ -1536,11 +1519,6 @@ private fun ResultCard(app: AppEntry, query: String, vm: LauncherViewModel, host
                     }
                 }
             }
-        }
-        // il cassetto resta pronto anche da chiuso: alla chiusura il menu dell'app si chiude
-        if (menu) LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { vm.overlay }.first { it != Overlay.DRAWER }
-            menu = false
         }
         AppMenu(app, menu, { menu = false }, vm, host)
     }

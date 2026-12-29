@@ -57,7 +57,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,7 +98,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -552,13 +550,7 @@ fun senseCenterLabel(vm: LauncherViewModel): String {
 @Composable
 fun SenseClockWidget(vm: LauncherViewModel, host: Host, onLongPress: () -> Unit, modifier: Modifier, sample: Boolean = false) {
     val seconds = vm.settings.senseSeconds && !sample
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(seconds) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(if (seconds) 1000L - now % 1000L + 5L else 60_000L - now % 60_000L + 30L)
-        }
-    }
+    val now = rememberNow(seconds)
     val measurer = rememberTextMeasurer()
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val minute = cal.get(Calendar.MINUTE) + (if (seconds) cal.get(Calendar.SECOND) / 60f else 0f)
@@ -719,13 +711,7 @@ private fun DrawScope.senseHand(c: Offset, deg: Float, len: Float, back: Float, 
 fun SenseFlipWidget(vm: LauncherViewModel, host: Host, onLongPress: () -> Unit, modifier: Modifier, sample: Boolean = false) {
     val ctx = LocalContext.current
     val weatherUi = rememberWeatherUi(vm, host, sample)
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(60_000L - now % 60_000L + 30L)
-        }
-    }
+    val now = rememberNow()
     val is24 = android.text.format.DateFormat.is24HourFormat(ctx)
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val hh = if (is24) "%02d".format(cal.get(Calendar.HOUR_OF_DAY))

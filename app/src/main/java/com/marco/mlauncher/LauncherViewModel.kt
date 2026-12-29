@@ -214,13 +214,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         false
     }
 
+    private fun savedMyTheme(): JSONObject? = try {
+        sp.getString("myTheme", null)?.let { MyTheme.sanitize(JSONObject(it)) }
+    } catch (e: Exception) {
+        null
+    }
+
     /** Rimette l'aspetto del tema personale. Falso se non ce n'è uno (o non si legge). */
     fun applyMyTheme(): Boolean {
-        val o = try {
-            sp.getString("myTheme", null)?.let { MyTheme.sanitize(JSONObject(it)) }
-        } catch (e: Exception) {
-            null
-        } ?: return false
+        val o = savedMyTheme() ?: return false
         // se prima c'era un tema con la sua disposizione (Sensation) si esce come per ogni altro cambio
         applyLauncherTheme("custom")
         for (k in o.keys()) {
@@ -242,11 +244,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Il tema personale come file da esportare. */
     fun myThemeJson(): String? {
-        val o = try {
-            sp.getString("myTheme", null)?.let { MyTheme.sanitize(JSONObject(it)) }
-        } catch (e: Exception) {
-            null
-        } ?: return null
+        val o = savedMyTheme() ?: return null
         return JSONObject().put("type", "theme").put("version", 1).put("name", myThemeName).put("theme", o).toString(2)
     }
 
@@ -587,7 +585,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             wallBusy = false
             if (ok) {
-                settings.set("wallMode", "custom")
                 loadWallpaper()
                 AppLog.i("Nuovo sfondo di MLauncher")
             } else {
@@ -1325,7 +1322,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 (now.map { it.packageName }.distinct() + ctx.packageName).forEach { p ->
                     if (p !in changed && cache.pkgTimes[p] != pkgTime(p)) changed.add(p)
                 }
-                try { smart.prepare(); smartReady = true } catch (e: Exception) { AppLog.e("Categorie non pronte", e) }
+                prepareSmart()
                 iconPacks = findIconPacks()
                 changed.toList()
             }
@@ -1340,9 +1337,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Le app conosciute e l'elenco in ordine alfabetico del cassetto, sempre insieme. */
+    private fun showApps(map: Map<String, AppEntry>) {
+        apps = map
+        sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+    }
+
+    /** Categorie e ruoli delle app (browser, galleria…), che cambiano con installazioni e rimozioni. Fuori dal thread principale. */
+    private fun prepareSmart() {
+        try { smart.prepare(); smartReady = true } catch (e: Exception) { AppLog.e("Categorie non pronte", e) }
+    }
+
     private fun showCache(list: List<AppEntry>, t0: Long) {
-        apps = list.associateBy { it.id }
-        sortedApps = list.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+        showApps(list.associateBy { it.id })
         loaded = true
         AppLog.i("Home mostrata dalla cache: ${list.size} app in ${System.currentTimeMillis() - t0} ms")
         Perf.time("Icone dalla cache all'avvio", System.currentTimeMillis() - t0)
@@ -1372,7 +1379,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val packName = settings.iconPack
             val (fresh, times) = withContext(bg) {
-                try { smart.prepare(); smartReady = true } catch (e: Exception) { AppLog.e("Categorie non pronte", e) }
+                prepareSmart()
                 val pack = loadIconPack(packName)
                 list.associateWith { queryApps(it, pack) } to list.associateWith { pkgTime(it) }
             }
@@ -1411,8 +1418,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 got.forEach { map[it.id] = it }
             }
-            apps = map
-            sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+            showApps(map)
             reconcile()
             loaded = true
             AppLog.i(
@@ -1447,8 +1453,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val packName = settings.iconPack
             // con la Home già visibile il ricaricamento va a bassa priorità
             val fresh = withContext(if (loaded) bg else Dispatchers.Default) {
-                // ruoli delle app (browser, galleria…) possono cambiare con installazioni e rimozioni
-                try { smart.prepare(); smartReady = true } catch (e: Exception) { AppLog.e("Categorie non pronte", e) }
+                prepareSmart()
                 val pack = loadIconPack(packName)
                 iconPacks = findIconPacks()
                 if (pack != null) packFailed = false
@@ -1456,8 +1461,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             val map = HashMap<String, AppEntry>()
             fresh.forEach { map[it.id] = it }
-            apps = map
-            sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+            showApps(map)
             fullListLoaded = true
             refreshingAll = false
             reconcile()
@@ -1783,8 +1787,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun folderById(id: String?): FolderItem? = items.firstOrNull { it is FolderItem && it.folderId == id } as? FolderItem
+
     fun moveInFolder(folderId: String, appId: String, index: Int) {
-        val f = items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem ?: return
+        val f = folderById(folderId) ?: return
         val l = f.appIds.toMutableList()
         l.remove(appId)
         l.add(index.coerceIn(0, l.size), appId)
@@ -1793,7 +1799,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun sortFolder(folderId: String) {
-        val f = items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem ?: return
+        val f = folderById(folderId) ?: return
         replace(f, f.copy(appIds = f.appIds.sortedBy { (apps[it]?.label ?: it).lowercase() }))
         saveLayout()
     }
@@ -2039,8 +2045,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Cancella layout, impostazioni, app nascoste: tutto come al primo avvio. */
     fun resetLauncher() {
         if (!layoutLand) dropLegacyLand()
-        items.filterIsInstance<WidgetItem>().filter { it.ref.kind == "ext" }.forEach { discardWidgetId(it.ref.widgetId) }
-        items.filterIsInstance<StackItem>().forEach { st -> st.refs.filter { it.kind == "ext" }.forEach { discardWidgetId(it.widgetId) } }
+        discardExt(items)
         sp.edit().clear().commit()
         ctx.getSharedPreferences("mlauncher_settings", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -2059,8 +2064,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         else -> emptyList()
     }
 
+    /** Libera gli id dei widget di altre app contenuti in questi elementi. */
+    private fun discardExt(list: List<HomeItem>) {
+        list.flatMap { refsOf(it) }.filter { it.kind == "ext" }.forEach { discardWidgetId(it.widgetId) }
+    }
+
     fun removeWidgetItem(item: HomeItem) {
-        refsOf(item).filter { it.kind == "ext" }.forEach { discardWidgetId(it.widgetId) }
+        discardExt(listOf(item))
         items.removeAll { it.id == item.id }
         saveLayout()
     }
@@ -2087,7 +2097,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun addEmptyStack(sx: Int, sy: Int) = addStackPreset(sx, sy, emptyList())
 
     fun setFolderBig(folderId: String, big: Boolean) {
-        val f = items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem ?: return
+        val f = folderById(folderId) ?: return
         if (f.page < 0) return
         if (!big) {
             replace(f, f.copy(big = false))
@@ -2103,7 +2113,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dissolveFolder(folderId: String) {
-        val f = items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem ?: return
+        val f = folderById(folderId) ?: return
         items.removeAll { it.id == f.id }
         f.appIds.forEach { addApp(it, maxOf(f.page, 0)) }
         if (openFolderId == folderId) openFolderId = null
@@ -2139,7 +2149,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         items.add(WidgetItem(UUID.randomUUID().toString(), WidgetRef("search"), 0, 0, 0, curCols, 1))
         addInternalWidget("clock", 2, 2, 0)
         addInternalWidget("weather", 2, 2, 0)
-        sp.edit().putBoolean("defaultWidgets", true).apply()
 
         run {
             // poche icone in Home, il resto sta nel cassetto
@@ -2214,7 +2223,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // prima volta dopo l'introduzione dei widget: aggiungo orologio e meteo
         if (!sp.getBoolean("defaultWidgetsTop", false)) {
             placeDefaultWidgetsOnTop()
-            sp.edit().putBoolean("defaultWidgets", true).putBoolean("defaultWidgetsTop", true).apply()
+            sp.edit().putBoolean("defaultWidgetsTop", true).apply()
         }
         migrateSearchBar()
         if (!sp.getBoolean("settingsIcon", false)) {
@@ -2358,15 +2367,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---------- backup ----------
 
-    fun buildBackup(): String {
-        val o = JSONObject()
-        o.put("version", 1)
+    /** Le parti comuni al backup completo e a quello della sola disposizione: Home, pagine e note. */
+    private fun homeBackup(): JSONObject {
         saveLayout()
-        o.put("layout", JSONArray(sp.getString("layout", "[]")))
-        o.put("pages", sp.getInt("pages", 1))
+        return JSONObject()
+            .put("version", 1)
+            .put("layout", JSONArray(sp.getString("layout", "[]")))
+            .put("pages", sp.getInt("pages", 1))
+            .put("notes", JSONObject().apply { notes.forEach { (k, n) -> put(k, JSONObject().put("t", n.text).put("c", n.color).put("s", n.size)) } })
+    }
+
+    fun buildBackup(): String {
+        val o = homeBackup()
         o.put("hidden", JSONArray(hidden.toList()))
         o.put("locked", JSONArray(locked.toList()))
-        o.put("notes", JSONObject().apply { notes.forEach { (k, n) -> put(k, JSONObject().put("t", n.text).put("c", n.color).put("s", n.size)) } })
         o.put("settings", settings.dump())
         try {
             sp.getString("myTheme", null)?.let { o.put("myTheme", JSONObject(it)) }
@@ -2377,14 +2391,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Solo la disposizione: icone, cartelle, widget e pagine (verticale e orizzontale) e pagina dei feed. Niente impostazioni. */
     fun buildLayoutBackup(): String {
-        val o = JSONObject()
-        o.put("version", 1)
+        val o = homeBackup()
         o.put("type", "layout")
-        saveLayout()
-        o.put("layout", JSONArray(sp.getString("layout", "[]")))
-        o.put("pages", sp.getInt("pages", 1))
         o.put("minus", JSONArray(settings.minusWidgets))
-        o.put("notes", JSONObject().apply { notes.forEach { (k, n) -> put(k, JSONObject().put("t", n.text).put("c", n.color).put("s", n.size)) } })
         return o.toString(2)
     }
 
@@ -2441,6 +2450,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return lost
     }
 
+    /** Mette nella Home gli elementi di un backup (al posto di quelli attuali) e riporta le note. */
+    private fun putHome(list: List<HomeItem>, o: JSONObject) {
+        layoutLand = false
+        items.clear()
+        items.addAll(list)
+        pageCount = o.optInt("pages", 1).coerceAtLeast(1)
+        val e = sp.edit().remove("layout_l").remove("pages_l")
+        clearStashes(e)
+        e.apply()
+        o.optJSONObject("notes")?.let { no ->
+            for (k in no.keys()) no.optJSONObject(k)?.let { n ->
+                saveNote(k, NoteData(n.optString("t"), n.optString("c", "yellow"), n.optInt("s", 15)))
+            }
+        }
+    }
+
+    /** Salva la Home appena ripristinata e, a telefono girato, ricava la disposizione orizzontale. */
+    private fun saveRestored() {
+        hasLayout = true
+        saveLayout()
+        if (settings.actualLand) swapTo(true)
+    }
+
     /**
      * Ripristina solo la disposizione (va bene anche un backup completo: le impostazioni restano quelle attuali).
      * Restituisce quanti widget di altre app non è stato possibile rimettere, oppure -1 se il file non è valido.
@@ -2450,22 +2482,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val o = JSONObject(text)
             val (list, lostP) = reviveItems(decodeItems(o.getJSONArray("layout"), false))
             var lost = lostP
-            layoutLand = false
-            items.clear()
-            items.addAll(list)
-            pageCount = o.optInt("pages", 1).coerceAtLeast(1)
-            val e = sp.edit().remove("layout_l").remove("pages_l")
-            clearStashes(e)
-            e.apply()
+            putHome(list, o)
             o.optJSONArray("minus")?.let { lost += restoreMinus(it) }
-            o.optJSONObject("notes")?.let { no ->
-                for (k in no.keys()) no.optJSONObject(k)?.let { n ->
-                    saveNote(k, NoteData(n.optString("t"), n.optString("c", "yellow"), n.optInt("s", 15)))
-                }
-            }
-            hasLayout = true
-            saveLayout()
-            if (settings.actualLand) swapTo(true)
+            saveRestored()
             // le app e le icone sono quelle di prima: basta riallineare la Home (prima si ricaricavano
             // tutte le app e si riscrivevano tutte le icone su disco, 3-5 secondi di lavoro)
             if (loaded) reconcile() else refresh(null)
@@ -2492,18 +2511,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 sp.edit().putString("myTheme", it.toString()).apply()
                 myThemeSaved = true
             }
-            layoutLand = false
-            items.clear()
-            items.addAll(list)
-            pageCount = o.optInt("pages", 1).coerceAtLeast(1)
-            val e = sp.edit().remove("layout_l").remove("pages_l")
-            clearStashes(e)
-            e.apply()
-            o.optJSONObject("notes")?.let { no ->
-                for (k in no.keys()) no.optJSONObject(k)?.let { n ->
-                    saveNote(k, NoteData(n.optString("t"), n.optString("c", "yellow"), n.optInt("s", 15)))
-                }
-            }
+            putHome(list, o)
             hidden.clear()
             val h = o.optJSONArray("hidden")
             if (h != null) for (i in 0 until h.length()) hidden.add(h.getString(i))
@@ -2512,9 +2520,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 for (i in 0 until l.length()) l.getString(i).let { if (it !in locked) locked.add(it) }
                 sp.edit().putStringSet("lockedApps", HashSet(locked)).apply()
             }
-            hasLayout = true
-            saveLayout()
-            if (settings.actualLand) swapTo(true)
+            saveRestored()
             // le icone vanno ricaricate solo se il backup porta un altro pacchetto di icone
             if (loaded && settings.iconPack == packBefore) reconcile() else refresh(null)
             AppLog.i("Backup ripristinato" + if (lost > 0) " ($lost widget non disponibili)" else "")
@@ -2664,8 +2670,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Riporta la Home all'impostazione pulita: widget in alto, poche app, dock. [keepWidgets]: i widget restano legati, perché la Home che li usa è conservata (cambio di modalità). */
     fun resetHome(keepWidgets: Boolean = false) {
         if (!keepWidgets) {
-            items.filterIsInstance<WidgetItem>().filter { it.ref.kind == "ext" }.forEach { discardWidgetId(it.ref.widgetId) }
-            items.filterIsInstance<StackItem>().forEach { st -> st.refs.filter { it.kind == "ext" }.forEach { discardWidgetId(it.widgetId) } }
+            discardExt(items)
         }
         if (!layoutLand) dropLegacyLand()
         editMode = false
@@ -2690,7 +2695,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun discardExtOf(key: String) {
         val str = sp.getString(key, null) ?: return
         try {
-            decodeItems(JSONArray(str), false).forEach { i -> refsOf(i).filter { it.kind == "ext" }.forEach { discardWidgetId(it.widgetId) } }
+            discardExt(decodeItems(JSONArray(str), false))
         } catch (e: Exception) {
             AppLog.quiet("vecchia disposizione non leggibile", e)
             // layout illeggibile
@@ -2862,7 +2867,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Toglie le app dalla cartella senza rimetterle in Home (la cartella con una sola app si scioglie). */
     private fun takeFromFolder(folderId: String, ids: List<String>) {
-        val f = items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem ?: return
+        val f = folderById(folderId) ?: return
         val rest = f.appIds - ids.toSet()
         if (rest.size <= 1) {
             items.remove(f)
@@ -2915,7 +2920,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun renameFolder(folderId: String, name: String) {
-        val f = items.firstOrNull { it is FolderItem && it.folderId == folderId } as? FolderItem ?: return
+        val f = folderById(folderId) ?: return
         val n = name.trim().ifEmpty { "Cartella" }
         if (n != f.name) {
             replace(f, f.copy(name = n))
@@ -3135,9 +3140,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             items.addAll(list)
             pageCount = sp.getInt("stash_pages_$mode", 1).coerceAtLeast(1)
             sp.edit().remove("layout_l").remove("pages_l").apply()
-            hasLayout = true
-            saveLayout()
-            if (settings.actualLand) swapTo(true)
+            saveRestored()
             // le app installate o tolte nel frattempo si riallineano
             if (loaded) reconcile() else refresh(null)
             homeSignal += 1
@@ -3551,8 +3554,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         removeFromHome(appId)
         val map = HashMap(apps)
         map.remove(appId)
-        apps = map
-        sortedApps = map.values.filter { !it.isVirtual }.sortedBy { it.label.lowercase() }
+        showApps(map)
         pendingUninstall = null
         uninstallRunning = false
         saveLayout()
@@ -3777,24 +3779,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
     var updateChecking by mutableStateOf(false)
         private set
-    /** null = mai controllato; true = ultima versione; false = errore di rete */
-    var updateUpToDate by mutableStateOf<Boolean?>(null)
-        private set
 
-    val currentVersionCode: Int by lazy {
-        try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
-        } catch (e: Exception) {
-            0
-        }
-    }
-    val currentVersionName: String by lazy {
-        try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
-        } catch (e: Exception) {
-            ""
-        }
-    }
+    private val currentVersionCode: Int by lazy { AppUpdate.installedCode(ctx).toInt() }
+    val currentVersionName: String by lazy { AppUpdate.installedName(ctx) }
 
     /** Legge l'ultima release su GitHub; [auto] = controllo silenzioso all'avvio (al massimo ogni 6 ore). */
     fun checkUpdate(auto: Boolean = false) {
@@ -3811,23 +3798,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val res = withContext(Dispatchers.IO) { UpdateFetcher.fetch(ctx) }
             updateChecking = false
             AppLog.i(if (res == null) "Controllo aggiornamenti non riuscito" else "Ultima versione su GitHub: ${res.version}")
-            if (res == null) {
-                updateUpToDate = false
-                return@launch
-            }
+            if (res == null) return@launch
             UpdateFetcher.save(ctx, res)
             applyUpdate(res)
         }
     }
 
     private fun applyUpdate(res: UpdateInfo) {
-        if (res.code > currentVersionCode) {
-            updateInfo = res
-            updateUpToDate = null
-        } else {
-            updateInfo = null
-            updateUpToDate = true
-        }
+        updateInfo = res.takeIf { it.code > currentVersionCode }
     }
 
     /** Il controllo in background può aver trovato una versione nuova mentre la Home restava aperta: la leggo da lì. */

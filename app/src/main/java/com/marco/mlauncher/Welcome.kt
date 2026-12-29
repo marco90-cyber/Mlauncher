@@ -15,8 +15,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -663,18 +661,7 @@ private fun PickWallpaper(vm: LauncherViewModel, host: Host) {
                     Text(g.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            BUILTIN_WALLS.forEach { (k, l) ->
-                val thumb = remember(k) { builtinWall(k, 90, 180).asImageBitmap() }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.pointerInput(k) {
-                        detectTapGestures(onTap = { vm.builtinWallpaper(k) }, onLongPress = { vm.genEdit = builtinGen(k, l) })
-                    }
-                ) {
-                    androidx.compose.foundation.Image(thumb, contentDescription = l, modifier = Modifier.size(52.dp, 104.dp).clip(RoundedCornerShape(12.dp)))
-                    Text(l, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
+            BuiltinWallThumbs(vm, width = 52.dp, corner = 12.dp)
         }
         Text(
             "Tieni premuto uno sfondo incluso per cambiarne colori e stile",
@@ -706,7 +693,6 @@ private fun ToggleRow(title: String, why: String, checked: Boolean, onChange: (B
 @Composable
 private fun PickMinus(vm: LauncherViewModel, host: Host) {
     val s = vm.settings
-    val cs = MaterialTheme.colorScheme
     Headline("Pagina dei feed", "Scorri verso destra dalla prima pagina: un saluto, la ricerca e i tuoi widget preferiti.")
     AB(
         s.minusOn, !s.minusOn, "S\u00ec, la voglio", "No, grazie",

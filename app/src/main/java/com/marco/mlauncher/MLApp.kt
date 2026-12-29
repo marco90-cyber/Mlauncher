@@ -24,11 +24,7 @@ class MLApp : Application() {
             try {
                 val sw = StringWriter()
                 e.printStackTrace(PrintWriter(sw))
-                val ver = try {
-                    packageManager.getPackageInfo(packageName, 0).versionName
-                } catch (x: Exception) {
-                    "?"
-                }
+                val ver = AppUpdate.installedName(this).ifEmpty { "?" }
                 val head = "MLauncher $ver · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" +
                     SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.ITALY).format(Date()) + " · thread ${t.name}\n\n"
                 val f = crashFile(this)

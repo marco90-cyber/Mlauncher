@@ -76,7 +76,7 @@ fun Root(vm: LauncherViewModel, host: Host) {
         LocalBadgeLook provides (vm.settings.badgeSize to vm.settings.badgeColor),
         LocalFolderShape provides vm.settings.folderShape,
         // cartelle, widget: il materiale scelto in Stile (generale o proprio dell'elemento)
-        LocalFolderDock provides vm.settings.matOf("folder").let { m -> if (m.plain) null else DockLookSpec(m.style, m.opacity, m.glass, m.corner) },
+        LocalFolderMat provides vm.settings.matOf("folder").takeUnless { it.plain },
         LocalGlassDarkText provides vm.labelDark,
         LocalLiquid provides (vm.settings.matOf("widgets").style == "liquid"),
         LocalWidgetMat provides vm.settings.matOf("widgets")

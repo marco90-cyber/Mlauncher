@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.Dispatchers
@@ -1051,4 +1054,24 @@ private fun ColorPickDialog(start: Int, onDismiss: () -> Unit, onPick: (Int) -> 
         confirmButton = { TextButton(onClick = { onPick(current) }) { Text("Scegli") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
     )
+}
+
+/** Miniature degli sfondi inclusi: tocco = applica, pressione lunga = modifica. */
+@Composable
+internal fun BuiltinWallThumbs(vm: LauncherViewModel, width: Dp, corner: Dp) {
+    BUILTIN_WALLS.forEach { (k, l) ->
+        val thumb = remember(k) { builtinWall(k, 90, 180).asImageBitmap() }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.pointerInput(k) {
+                detectTapGestures(onTap = { vm.builtinWallpaper(k) }, onLongPress = { vm.genEdit = builtinGen(k, l) })
+            }
+        ) {
+            androidx.compose.foundation.Image(
+                thumb, contentDescription = l,
+                modifier = Modifier.size(width, width * 2).clip(RoundedCornerShape(corner))
+            )
+            Text(l, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
 }

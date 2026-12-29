@@ -862,24 +862,7 @@ private fun PageWallpaper(vm: LauncherViewModel, host: Host) {
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
-                    BUILTIN_WALLS.forEach { (k, l) ->
-                        val thumb = remember(k) { builtinWall(k, 90, 180).asImageBitmap() }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.pointerInput(k) {
-                                detectTapGestures(
-                                    onTap = { vm.builtinWallpaper(k) },
-                                    onLongPress = { vm.genEdit = builtinGen(k, l) }
-                                )
-                            }
-                        ) {
-                            androidx.compose.foundation.Image(
-                                thumb, contentDescription = l,
-                                modifier = Modifier.size(60.dp, 120.dp).clip(RoundedCornerShape(14.dp))
-                            )
-                            Text(l, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
-                        }
-                    }
+                    BuiltinWallThumbs(vm, width = 60.dp, corner = 14.dp)
                 }
                 menuFor?.let { g ->
                     AlertDialog(
@@ -900,11 +883,8 @@ private fun PageWallpaper(vm: LauncherViewModel, host: Host) {
             Group("Movimento") { Dependent(bm != null) {
                 SwitchRow("Parallasse", "Lo sfondo scorre piano quando cambi pagina", s.wallParallax) { vm.setSetting("wallParallax", it) }
                 SwitchRow("Profondità (inclinazione)", "Inclinando il telefono sfondo e icone si muovono su livelli diversi", s.tilt) { vm.setSetting("tilt", it) }
-                Text(
-                    "Sfoca, scurisci e gli altri effetti sono in \u201cModifica lo sfondo attuale\u201d \u2192 Effetti.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+                NoteText(
+                    "Sfoca, scurisci e gli altri effetti sono in \u201cModifica lo sfondo attuale\u201d \u2192 Effetti."
                 )
             } }
             Group("Android") { Dependent(bm != null) {
@@ -1572,7 +1552,6 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SensationSettings(vm: LauncherViewModel) {
     val s = vm.settings
-    val cs = MaterialTheme.colorScheme
     var picker by remember { mutableStateOf(false) }
     if (picker) {
         SenseAppPicker(vm, s.senseCenter, onDismiss = { picker = false }) { id ->
@@ -1590,13 +1569,10 @@ private fun SensationSettings(vm: LauncherViewModel) {
         vm.setSetting("labelPills", it)
     }
     SwitchRow("Lancetta dei secondi", "Nell'orologio analogico Sense", s.senseSeconds) { vm.setSetting("senseSeconds", it) }
-    Text(
+    NoteText(
         "Sensation: la barra a tre tasti prende il posto della dock (le sue app sono nella prima pagina e tornano " +
             "nella dock se cambi tema), pannelli grafite col bordo d'argento e caselle di spunta verdi anche qui " +
-            "nelle impostazioni. Nei widget trovi l'Orologio Sense e l'Orologio a cartellini con il meteo.",
-        style = MaterialTheme.typography.bodySmall,
-        color = cs.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)
+            "nelle impostazioni. Nei widget trovi l'Orologio Sense e l'Orologio a cartellini con il meteo."
     )
 }
 
@@ -1643,18 +1619,11 @@ private fun PageTheme(vm: LauncherViewModel) {
         ChoiceRow("Colori", accentsFor(s.launcherTheme), s.accent, preview = { AccentPreview(it) }) { vm.setSetting("accent", it) }
         // trasparenza dei pannelli per i temi con pannelli pieni (vetro e Liquid Glass hanno la loro, Nessuno non ha pannelli)
         if (spec?.key in setOf("expressive", "tonal", "lite")) {
-            SliderRow("Trasparenza", "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
-                val v = (it / 5f).roundToInt() * 5
-                if (v != s.matOpacity) vm.setSetting("matOpacity", v)
-            }
+            OpacityRow("Trasparenza", vm)
         }
         when (spec?.key) {
             "liquid" -> {
-                // si mostra la trasparenza, si salva la densità del velo
-                SliderRow("Trasparenza del vetro", "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
-                    val v = (it / 5f).roundToInt() * 5
-                    if (v != s.matOpacity) vm.setSetting("matOpacity", v)
-                }
+                OpacityRow("Trasparenza del vetro", vm)
                 SliderRow("Forza dei riflessi", "${s.glassHighlight}%", s.glassHighlight.toFloat(), 20f..120f, 9) {
                     val v = (it / 10f).roundToInt() * 10
                     if (v != s.glassHighlight) vm.setSetting("glassHighlight", v)
@@ -1666,48 +1635,28 @@ private fun PageTheme(vm: LauncherViewModel) {
             }
             "lite" -> {
                 SwitchRow("Icone Material You", "Icone con i colori del tema", s.themedIcons) { vm.setSetting("themedIcons", it) }
-                Text(
-                    "Material You Lite: pannelli tonali, angoli tutti uguali e nessun effetto di vetro. Il più leggero per la batteria.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)
+                NoteText(
+                    "Material You Lite: pannelli tonali, angoli tutti uguali e nessun effetto di vetro. Il più leggero per la batteria."
                 )
             }
             "glass" -> {
-                SliderRow("Trasparenza del vetro", "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
-                    val v = (it / 5f).roundToInt() * 5
-                    if (v != s.matOpacity) vm.setSetting("matOpacity", v)
-                }
+                OpacityRow("Trasparenza del vetro", vm)
                 SwitchRow("Riflesso", "Velo luminoso in alto e bordo chiaro, come il vetro", s.matGlass) { vm.setSetting("matGlass", it) }
             }
             "tonal" -> {
-                SwitchRow("Icone Material You", "Tutte le icone con i colori del tema", s.themedIcons) { vm.setSetting("themedIcons", it) }
-                Dependent(s.themedIcons) {
-                    ChoiceRow("Colore delle icone", THEMED_ICON_COLORS, s.themedIconColor, preview = { IconShapeSwatch(s.iconShape, colorKey = it) }) {
-                        vm.setSetting("themedIconColor", it)
-                    }
-                }
+                ThemedIconRows(vm)
             }
             "fluent" -> {
-                SliderRow("Trasparenza (acrilico)", "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
-                    val v = (it / 5f).roundToInt() * 5
-                    if (v != s.matOpacity) vm.setSetting("matOpacity", v)
-                }
-                Text(
-                    "Fluent: i colori del widget di MLMeteo (superfici con un velo del colore dello sfondo o di quello scelto, accento sulle icone), bordo sottile e angoli piccoli come Windows 11, anche qui nelle impostazioni.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)
+                OpacityRow("Trasparenza (acrilico)", vm)
+                NoteText(
+                    "Fluent: i colori del widget di MLMeteo (superfici con un velo del colore dello sfondo o di quello scelto, accento sulle icone), bordo sottile e angoli piccoli come Windows 11, anche qui nelle impostazioni."
                 )
             }
             "sensation" -> SensationSettings(vm)
             "none" -> {
-                Text(
+                NoteText(
                     "Nessuno: dock, cartelle, indicatore e widget senza pannello, direttamente sullo sfondo. " +
-                        "Puoi ridare un materiale a un singolo elemento in Personalizza tema.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)
+                        "Puoi ridare un materiale a un singolo elemento in Personalizza tema."
                 )
             }
         }
@@ -1731,20 +1680,10 @@ private fun PageTheme(vm: LauncherViewModel) {
         }
     }
     Group("Modalità") {
-        ChoiceRow(
-            "Chiaro o scuro",
-            listOf("auto" to "Automatico", "light" to "Chiaro", "dark" to "Scuro"),
-            s.theme,
-            preview = { ThemePreview(it) }
-        ) { vm.setSetting("theme", it) }
+        LightDarkRow(vm)
     }
     Group("Interruttori e dettagli") {
-        ChoiceRow(
-            "Stile degli interruttori",
-            SWITCH_STYLES,
-            s.switchStyle,
-            preview = { SwitchStylePreview(it) }
-        ) { vm.setSetting("switchStyle", it) }
+        SwitchStyleRow(vm)
         StyleLink(vm, "Personalizza tema", "material")
     }
 }
@@ -1782,10 +1721,7 @@ private fun PageMine(vm: LauncherViewModel, host: Host) {
         ChoiceRow("Materiale", MATERIALS, s.matStyle, preview = { MaterialPreview(it) }) { vm.setSetting("matStyle", it) }
         Dependent(s.matStyle != "none") {
             SwitchRow("Effetto vetro", "Riflesso e bordo luminoso come il vetro", s.matGlass) { vm.setSetting("matGlass", it) }
-            SliderRow("Trasparenza", "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
-                val v = (it / 5f).roundToInt() * 5
-                if (v != s.matOpacity) vm.setSetting("matOpacity", v)
-            }
+            OpacityRow("Trasparenza", vm)
             SliderRow("Arrotondamento", "${s.matCorner} dp", s.matCorner.toFloat(), 0f..40f, 0) {
                 val v = it.roundToInt()
                 if (v != s.matCorner) vm.setSetting("matCorner", v)
@@ -1795,23 +1731,13 @@ private fun PageMine(vm: LauncherViewModel, host: Host) {
     }
     Group("Icone") {
         ChoiceRow("Forma delle icone", ICON_SHAPES, s.iconShape, preview = { ShapePreview(it, 30.dp) }) { vm.setSetting("iconShape", it) }
-        SwitchRow("Icone Material You", "Tutte le icone con i colori del tema", s.themedIcons) { vm.setSetting("themedIcons", it) }
-        Dependent(s.themedIcons) {
-            ChoiceRow("Colore delle icone", THEMED_ICON_COLORS, s.themedIconColor, preview = { IconShapeSwatch(s.iconShape, colorKey = it) }) {
-                vm.setSetting("themedIconColor", it)
-            }
-        }
+        ThemedIconRows(vm)
         MineLink(vm, "Pacchetto icone e nomi delle app", "Pacchetto di icone, colore dei nomi", "iconstyle")
     }
     Group("Colori e modo") {
         ChoiceRow("Colori", accentsFor(s.launcherTheme), s.accent, preview = { AccentPreview(it) }) { vm.setSetting("accent", it) }
-        ChoiceRow(
-            "Chiaro o scuro",
-            listOf("auto" to "Automatico", "light" to "Chiaro", "dark" to "Scuro"),
-            s.theme,
-            preview = { ThemePreview(it) }
-        ) { vm.setSetting("theme", it) }
-        ChoiceRow("Stile degli interruttori", SWITCH_STYLES, s.switchStyle, preview = { SwitchStylePreview(it) }) { vm.setSetting("switchStyle", it) }
+        LightDarkRow(vm)
+        SwitchStyleRow(vm)
         ChoiceRow(
             "Stile delle impostazioni",
             listOf("default" to "Predefinito", "moto" to "Motorola (card, icone colorate)", "ios" to "iOS (elenco raggruppato)", "oneui" to "One UI (Samsung)", "fluent" to "Fluent (Windows 11)", "sense" to "Sensation (HTC Sense)"),
@@ -2640,14 +2566,10 @@ private fun MatEditor(vm: LauncherViewModel, el: String, standard: String?, show
 @Composable
 private fun PageMaterial(vm: LauncherViewModel) {
     val s = vm.settings
-    val cs = MaterialTheme.colorScheme
     MaterialLivePreview(vm, null)
     Group("Elementi della Home") {
-        Text(
-            "Ognuno segue il tema scelto oppure ha un materiale suo: toccalo per cambiarlo. Il tema si sceglie in Impostazioni \u2192 Tema.",
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+        NoteText(
+            "Ognuno segue il tema scelto oppure ha un materiale suo: toccalo per cambiarlo. Il tema si sceglie in Impostazioni \u2192 Tema."
         )
         MAT_ELEMENTS.forEach { (k, l) ->
             val m = s.matOf(k)
@@ -2709,11 +2631,8 @@ private fun PageMatFolder(vm: LauncherViewModel) {
         }
     }
     Group("Cartella aperta") {
-        Text(
-            "La cartella aperta ha lo stesso materiale di \u201cMenu, pulsanti e cartelle aperte\u201d.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+        NoteText(
+            "La cartella aperta ha lo stesso materiale di \u201cMenu, pulsanti e cartelle aperte\u201d."
         )
         SliderRow("Sfocatura dello sfondo", if (s.folderBlur == 0) "Nessuna" else "${s.folderBlur} dp", s.folderBlur.toFloat(), 0f..40f, 0) {
             val v = (it / 2f).roundToInt() * 2
@@ -2742,11 +2661,8 @@ private fun PageMatIndicator(vm: LauncherViewModel) {
             s.pageIndicator,
             preview = { IndicatorPreview(it) }
         ) { vm.setSetting("pageIndicator", it) }
-        Text(
-            "Con qualsiasi indicatore: tieni premuto sopra e scorri per cambiare pagina al volo.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+        NoteText(
+            "Con qualsiasi indicatore: tieni premuto sopra e scorri per cambiare pagina al volo."
         )
     }
     MatEditor(vm, "indicator", "Senza fondo (solo puntini)", showCorner = false)
@@ -2757,11 +2673,8 @@ private fun PageMatWidgets(vm: LauncherViewModel) {
     MaterialLivePreview(vm, "widgets")
     MatEditor(vm, "widgets", "Aspetto originale dei widget")
     Group("Note") {
-        Text(
-            "Vale per orologio, meteo e barra di ricerca di MLauncher. Le note e i widget delle altre app mantengono il loro aspetto.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+        NoteText(
+            "Vale per orologio, meteo e barra di ricerca di MLauncher. Le note e i widget delle altre app mantengono il loro aspetto."
         )
         StyleLink(vm, "Stile del widget orologio", "clock")
     }
@@ -2780,11 +2693,8 @@ private fun PageMatPanels(vm: LauncherViewModel) {
             val v = (it / 5f).roundToInt() * 5
             if (v != s.minusDim) vm.setSetting("minusDim", v)
         }
-        Text(
-            "Valgono per la pagina dei feed, per la ricerca e per il cassetto quando ha un materiale.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+        NoteText(
+            "Valgono per la pagina dei feed, per la ricerca e per il cassetto quando ha un materiale."
         )
     }
 }
@@ -2794,11 +2704,8 @@ private fun PageMatMenus(vm: LauncherViewModel) {
     MaterialLivePreview(vm, "menus")
     MatEditor(vm, "menus", "Aspetto originale")
     Group("Note") {
-        Text(
-            "I menu compaiono sopra la Home: con Liquid Glass diventano di vetro, perché da lì non possono piegare lo sfondo.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)
+        NoteText(
+            "I menu compaiono sopra la Home: con Liquid Glass diventano di vetro, perché da lì non possono piegare lo sfondo."
         )
     }
 }
@@ -2873,6 +2780,47 @@ private fun PageFonts(vm: LauncherViewModel, host: Host) {
             }
         )
     }
+}
+
+/** Riga di spiegazione dentro un gruppo. */
+@Composable
+private fun NoteText(text: String) {
+    val cs = MaterialTheme.colorScheme
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = cs.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)
+    )
+}
+
+/** Trasparenza del materiale generale: si mostra la trasparenza, si salva la densità. */
+@Composable
+private fun OpacityRow(title: String, vm: LauncherViewModel) {
+    val s = vm.settings
+    SliderRow(title, "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
+        val v = (it / 5f).roundToInt() * 5
+        if (v != s.matOpacity) vm.setSetting("matOpacity", v)
+    }
+}
+
+/** Tema chiaro, scuro o automatico. */
+@Composable
+private fun LightDarkRow(vm: LauncherViewModel) {
+    val s = vm.settings
+    ChoiceRow(
+        "Chiaro o scuro",
+        listOf("auto" to "Automatico", "light" to "Chiaro", "dark" to "Scuro"),
+        s.theme,
+        preview = { ThemePreview(it) }
+    ) { vm.setSetting("theme", it) }
+}
+
+/** Aspetto degli interruttori. */
+@Composable
+private fun SwitchStyleRow(vm: LauncherViewModel) {
+    val s = vm.settings
+    ChoiceRow("Stile degli interruttori", SWITCH_STYLES, s.switchStyle, preview = { SwitchStylePreview(it) }) { vm.setSetting("switchStyle", it) }
 }
 
 /** «Icone Material You» con la scelta del colore. */

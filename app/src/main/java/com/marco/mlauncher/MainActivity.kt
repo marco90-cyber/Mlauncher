@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -49,37 +50,56 @@ class MainActivity : ComponentActivity(), Host {
         }
     }
 
-    private val exportLauncher = registerForActivityResult(
+    /** «Salva in un file»: chiede dove, scrive [text] e avvisa. [text] null = non c'è ancora un tema da salvare. */
+    private fun fileSaver(done: String, failed: String, text: () -> String?) = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
             try {
-                contentResolver.openOutputStream(uri)?.use { it.write(vm.buildBackup().toByteArray()) }
-                Toast.makeText(this, "Backup salvato", Toast.LENGTH_SHORT).show()
+                val t = text()
+                if (t == null) toast("Prima salva il tema")
+                else {
+                    contentResolver.openOutputStream(uri)?.use { it.write(t.toByteArray()) }
+                    toast(done)
+                }
             } catch (e: Exception) {
-                Toast.makeText(this, "Backup non riuscito", Toast.LENGTH_SHORT).show()
+                AppLog.e(failed, e)
+                toast(failed)
             }
         }
     }
 
-    private val importLauncher = registerForActivityResult(
+    /** «Apri un file»: ne legge il testo e lo passa a [use], che restituisce il messaggio da mostrare. */
+    private fun fileOpener(failed: String, use: (String) -> String) = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             try {
                 val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: ""
-                val lost = vm.restoreBackup(text)
-                val msg = when {
-                    lost < 0 -> "File non valido"
-                    lost > 0 -> "Ripristinato ($lost widget non disponibili)"
-                    else -> "Ripristinato"
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                toast(use(text), long = true)
             } catch (e: Exception) {
-                Toast.makeText(this, "Ripristino non riuscito", Toast.LENGTH_SHORT).show()
+                AppLog.e(failed, e)
+                toast(failed)
             }
         }
     }
+
+    /** Esito di un ripristino: [lost] = widget di altre app non rimessi, -1 se il file non è valido. */
+    private fun restoredMsg(done: String, lost: Int): String = when {
+        lost < 0 -> "File non valido"
+        lost == 0 -> done
+        lost == 1 -> "$done (1 widget non disponibile)"
+        else -> "$done ($lost widget non disponibili)"
+    }
+
+    private val exportLauncher = fileSaver("Backup salvato", "Backup non riuscito") { vm.buildBackup() }
+    private val importLauncher = fileOpener("Ripristino non riuscito") { restoredMsg("Ripristinato", vm.restoreBackup(it)) }
+    private val exportThemeLauncher = fileSaver("Tema salvato nel file", "Salvataggio non riuscito") { vm.myThemeJson() }
+    private val importThemeLauncher = fileOpener("Importazione non riuscita") {
+        if (vm.importMyTheme(it.take(300_000))) "Tema importato e applicato" else "Non è un file di tema valido"
+    }
+    private val exportLayoutLauncher = fileSaver("Disposizione salvata", "Salvataggio non riuscito") { vm.buildLayoutBackup() }
+    private val importLayoutLauncher = fileOpener("Ripristino non riuscito") { restoredMsg("Disposizione ripristinata", vm.restoreLayout(it)) }
 
     private val fontLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -93,89 +113,34 @@ class MainActivity : ComponentActivity(), Host {
                         vm.setSetting("fontCustomName", name)
                         vm.setSetting("fontRev", vm.settings.fontRev + 1)
                         vm.setSetting("fontKey", "custom")
-                        Toast.makeText(this, "Carattere caricato", Toast.LENGTH_SHORT).show()
+                        toast("Carattere caricato")
                     } else {
-                        Toast.makeText(this, "Non è un carattere valido (.ttf o .otf, al massimo 15 MB)", Toast.LENGTH_LONG).show()
+                        toast("Non è un carattere valido (.ttf o .otf, al massimo 15 MB)", long = true)
                     }
                 }
             }.start()
         }
     }
 
-    private val exportThemeLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val t = vm.myThemeJson()
-                if (t == null) Toast.makeText(this, "Prima salva il tema", Toast.LENGTH_SHORT).show()
-                else {
-                    contentResolver.openOutputStream(uri)?.use { it.write(t.toByteArray()) }
-                    Toast.makeText(this, "Tema salvato nel file", Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Exception) {
-                Toast.makeText(this, "Salvataggio non riuscito", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    private fun toast(text: String, long: Boolean = false) =
+        Toast.makeText(this, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
-    private val importThemeLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes().take(300_000).toByteArray()) } ?: ""
-                val ok = vm.importMyTheme(text)
-                Toast.makeText(this, if (ok) "Tema importato e applicato" else "Non è un file di tema valido", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Importazione non riuscita", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private val exportLayoutLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            try {
-                contentResolver.openOutputStream(uri)?.use { it.write(vm.buildLayoutBackup().toByteArray()) }
-                Toast.makeText(this, "Disposizione salvata", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Salvataggio non riuscito", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private val importLayoutLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: ""
-                val lost = vm.restoreLayout(text)
-                Toast.makeText(
-                    this,
-                    when {
-                        lost < 0 -> "File non valido"
-                        lost == 0 -> "Disposizione ripristinata"
-                        lost == 1 -> "Disposizione ripristinata (1 widget non disponibile)"
-                        else -> "Disposizione ripristinata ($lost widget non disponibili)"
-                    },
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Ripristino non riuscito", Toast.LENGTH_SHORT).show()
-            }
+    /** Apre un selettore di sistema; [missing] se il telefono non ha un'app che lo gestisca. */
+    private fun <I> choose(launcher: ActivityResultLauncher<I>, input: I, missing: String = "Nessuna app per scegliere i file") {
+        try {
+            launcher.launch(input)
+        } catch (e: Exception) {
+            toast(missing)
         }
     }
 
     override fun exportLayout() {
         val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ITALY).format(java.util.Date())
-        exportLayoutLauncher.launch("mlauncher-home-$d.json")
+        choose(exportLayoutLauncher, "mlauncher-home-$d.json")
     }
 
     override fun importLayout() {
-        importLayoutLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        choose(importLayoutLauncher, JSON_FILES)
     }
 
     /** Pulsante matita del widget: riapre la configurazione del widget (es. la città del meteo). */
@@ -185,7 +150,7 @@ class MainActivity : ComponentActivity(), Host {
             vm.widgetHost.startAppWidgetConfigureActivityForResult(this, widgetId, 0, REQ_RECONFIGURE, null)
         } catch (e: Exception) {
             AppLog.e("Widget: riconfigurazione non avviata", e)
-            android.widget.Toast.makeText(this, "Questo widget non si può riconfigurare", android.widget.Toast.LENGTH_SHORT).show()
+            toast("Questo widget non si può riconfigurare")
         }
     }
 
@@ -203,7 +168,7 @@ class MainActivity : ComponentActivity(), Host {
                 vm.runAutoBackup(force = true)
             } catch (e: Exception) {
                 AppLog.e("Cartella del backup non utilizzabile", e)
-                Toast.makeText(this, "Cartella non utilizzabile", Toast.LENGTH_SHORT).show()
+                toast("Cartella non utilizzabile")
             }
         }
     }
@@ -627,7 +592,7 @@ class MainActivity : ComponentActivity(), Host {
         val label = vm.acceptPin(intent) ?: return
         vm.openFolderId = null
         vm.overlay = Overlay.NONE
-        Toast.makeText(this, "«$label» aggiunto alla Home", Toast.LENGTH_SHORT).show()
+        toast("«$label» aggiunto alla Home")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -735,11 +700,11 @@ class MainActivity : ComponentActivity(), Host {
             "qs" -> try {
                 Class.forName("android.app.StatusBarManager").getMethod("expandSettingsPanel").invoke(getSystemService("statusbar"))
             } catch (e: Exception) {
-                Toast.makeText(this, "Non posso aprire le impostazioni rapide da qui", Toast.LENGTH_SHORT).show()
+                toast("Non posso aprire le impostazioni rapide da qui")
             }
             "recents" -> {
                 val svc = MLAccessibilityService.instance
-                if (svc == null) Toast.makeText(this, "Attiva il servizio di accessibilità di MLauncher", Toast.LENGTH_SHORT).show()
+                if (svc == null) toast("Attiva il servizio di accessibilità di MLauncher")
                 else svc.recents()
             }
             "lock" -> lockScreen()
@@ -749,7 +714,7 @@ class MainActivity : ComponentActivity(), Host {
             "page" -> vm.goToPage((spec.substringAfter(":").toIntOrNull() ?: 1) - 1)
             "overview" -> vm.showOverview = true
             "feed" -> if (!vm.settings.minusOn) {
-                Toast.makeText(this, "Attiva la pagina dei feed nelle impostazioni", Toast.LENGTH_SHORT).show()
+                toast("Attiva la pagina dei feed nelle impostazioni")
             } else {
                 vm.openFolderId = null
                 vm.overlay = Overlay.NONE
@@ -771,7 +736,7 @@ class MainActivity : ComponentActivity(), Host {
                 cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
             if (id == null) {
-                Toast.makeText(this, "Questo telefono non ha la torcia", Toast.LENGTH_SHORT).show()
+                toast("Questo telefono non ha la torcia")
                 return
             }
             if (torchCb == null) {
@@ -787,7 +752,7 @@ class MainActivity : ComponentActivity(), Host {
         } catch (e: Exception) {
             torchOn = false
             AppLog.e("Torcia non disponibile", e)
-            Toast.makeText(this, "Torcia non disponibile", Toast.LENGTH_SHORT).show()
+            toast("Torcia non disponibile")
         }
     }
 
@@ -813,7 +778,7 @@ class MainActivity : ComponentActivity(), Host {
         if (app.isPin) {
             AppLog.i("Apro il collegamento ${app.label} (${app.pkg})")
             launchedSinceStart = true
-            if (!vm.launchPin(app)) Toast.makeText(this, "Impossibile aprire ${app.label}", Toast.LENGTH_SHORT).show()
+            if (!vm.launchPin(app)) toast("Impossibile aprire ${app.label}")
             return
         }
         if (app.id in vm.locked) {
@@ -849,7 +814,7 @@ class MainActivity : ComponentActivity(), Host {
             )
         } catch (e: Exception) {
             AppLog.quiet("richiesta di sblocco app", e)
-            Toast.makeText(this, "Imposta un blocco schermo sul telefono per usare il blocco app", Toast.LENGTH_LONG).show()
+            toast("Imposta un blocco schermo sul telefono per usare il blocco app", long = true)
         }
     }
 
@@ -877,7 +842,7 @@ class MainActivity : ComponentActivity(), Host {
             startActivity(i, opts)
         } catch (e: Exception) {
             AppLog.e("Impossibile aprire ${app.pkg}", e)
-            Toast.makeText(this, "Impossibile aprire ${app.label}", Toast.LENGTH_SHORT).show()
+            toast("Impossibile aprire ${app.label}")
         }
     }
 
@@ -916,7 +881,7 @@ class MainActivity : ComponentActivity(), Host {
                 .getMethod("expandNotificationsPanel")
                 .invoke(sb)
         } catch (e: Exception) {
-            Toast.makeText(this, "Non posso aprire le notifiche da qui", Toast.LENGTH_SHORT).show()
+            toast("Non posso aprire le notifiche da qui")
         }
     }
 
@@ -960,51 +925,31 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     override fun exportBackup() {
-        exportLauncher.launch("mlauncher-backup.json")
+        choose(exportLauncher, "mlauncher-backup.json")
     }
 
     override fun pickWallpaperImage() {
-        try {
-            wallLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Nessuna galleria disponibile", Toast.LENGTH_SHORT).show()
-        }
+        choose(wallLauncher, androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly), "Nessuna galleria disponibile")
     }
 
     override fun pickBackupFolder() {
-        try {
-            folderLauncher.launch(null)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Nessuna app per scegliere le cartelle", Toast.LENGTH_SHORT).show()
-        }
+        choose(folderLauncher, null, "Nessuna app per scegliere le cartelle")
     }
 
     override fun exportTheme() {
-        try {
-            exportThemeLauncher.launch("mio-tema-mlauncher.json")
-        } catch (e: Exception) {
-            Toast.makeText(this, "Nessuna app per scegliere i file", Toast.LENGTH_SHORT).show()
-        }
+        choose(exportThemeLauncher, "mio-tema-mlauncher.json")
     }
 
     override fun importTheme() {
-        try {
-            importThemeLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Nessuna app per scegliere i file", Toast.LENGTH_SHORT).show()
-        }
+        choose(importThemeLauncher, JSON_FILES)
     }
 
     override fun pickFont() {
-        try {
-            fontLauncher.launch(arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream"))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Nessuna app per scegliere i file", Toast.LENGTH_SHORT).show()
-        }
+        choose(fontLauncher, arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream"))
     }
 
     override fun importBackup() {
-        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        choose(importLauncher, JSON_FILES)
     }
 
     override fun openListenerSettings() {
@@ -1030,7 +975,7 @@ class MainActivity : ComponentActivity(), Host {
     override fun lockScreen(): Boolean {
         val svc = MLAccessibilityService.instance
         if (svc == null) {
-            Toast.makeText(this, "Attiva il servizio di accessibilità di MLauncher", Toast.LENGTH_SHORT).show()
+            toast("Attiva il servizio di accessibilità di MLauncher")
             return false
         }
         return svc.lock()
@@ -1056,6 +1001,9 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     companion object {
+        /** I file di backup e di tema: alcune app li salvano senza il tipo giusto. */
+        private val JSON_FILES = arrayOf("application/json", "text/plain", "*/*")
+
         private const val REQ_CONFIGURE = 7001
         private const val REQ_RECONFIGURE = 7002
         /** dopo quanto (ms) si controlla che la Home si veda */

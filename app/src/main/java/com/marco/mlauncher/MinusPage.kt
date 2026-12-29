@@ -113,7 +113,6 @@ fun MinusPage(vm: LauncherViewModel, host: Host) {
     if (p <= 0.001f) return
     val s = vm.settings
     val cs = MaterialTheme.colorScheme
-    val density = LocalDensity.current
     val widthPx = vm.screenPx.width.toFloat().coerceAtLeast(1f)
 
     Box(Modifier.fillMaxSize()) {

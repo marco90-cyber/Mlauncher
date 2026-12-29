@@ -261,7 +261,7 @@ private fun ThemeCard(
                 onClick = { onClick() },
                 onLongClick = onLongClick?.let { f ->
                     {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        Haptics.press(haptic)
                         f()
                     }
                 }
@@ -275,7 +275,7 @@ private fun ThemeCard(
                     onClick = { onPreviewClick() },
                     onLongClick = onLongClick?.let { f ->
                         {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            Haptics.press(haptic)
                             f()
                         }
                     }
