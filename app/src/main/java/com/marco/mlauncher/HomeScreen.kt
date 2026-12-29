@@ -70,6 +70,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -78,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,17 +159,16 @@ interface Host {
     fun reconfigureWidget(widgetId: Int)
 }
 
-class DragState(val item: HomeItem, start: Offset) {
-    var pos by mutableStateOf(start)
-    /** id delle altre app raccolte toccandole con un secondo dito */
-    val collected = androidx.compose.runtime.mutableStateListOf<String>()
-}
-
 class DragCallbacks(
     val start: (HomeItem, Offset) -> Unit,
     val move: (Offset) -> Unit,
     val end: () -> Unit,
-    val collect: (HomeItem) -> Unit = {}
+    val collect: (HomeItem) -> Unit = {},
+    /** dito sollevato (o perso) dopo una pressione lunga senza spostamento: il menu rapido resta aperto e si può toccare */
+    val menuRelease: () -> Unit = {},
+    val spots: ItemSpots = ItemSpots(),
+    /** rimbalzo dell'elemento appena arrivato al suo posto (1 = fermo); si legge solo in fase di disegno */
+    val pop: (String) -> Float = { 1f }
 )
 
 class BoundsHolder {
@@ -233,6 +234,9 @@ fun Modifier.waveIcon(state: PagerState, page: Int, col: Int): Modifier = graphi
     }
 }
 
+/** Cella sotto l'elemento trascinato: [merge] = ci nascerebbe (o si riempirebbe) una cartella, [hitId] = chi la occupa. */
+private data class DragHover(val itemId: String, val cell: Triple<Int, Int, Int>, val collected: Int, val merge: Boolean, val hitId: String?)
+
 @Composable
 fun HomeScreen(vm: LauncherViewModel, host: Host) {
     val s = vm.settings
@@ -246,6 +250,13 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
     var gridRect by remember { mutableStateOf(Rect.Zero) }
     var dockRect by remember { mutableStateOf(Rect.Zero) }
     var drag by remember { mutableStateOf<DragState?>(null) }
+    // elemento appena lasciato, in volo verso il suo posto
+    var settling by remember { mutableStateOf<Settling?>(null) }
+    val spots = remember { ItemSpots() }
+    var popId by remember { mutableStateOf<String?>(null) }
+    val popScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    // il dito che ha aperto il menu rapido è ancora giù
+    var menuHeld by remember { mutableStateOf(false) }
     var menuItem by remember { mutableStateOf<HomeItem?>(null) }
     var menuFading by remember { mutableStateOf(false) }
     var menuRect by remember { mutableStateOf(Rect.Zero) }
@@ -257,8 +268,10 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
             AppLog.i("Home in background con " + (if (drag != null) "un trascinamento" else "un menu") + " a metà: azzerato")
         }
         drag = null
+        settling = null
         menuItem = null
         menuFading = false
+        menuHeld = false
     }
     // la finestra ha perso e ritrovato il focus senza fermarsi (Recenti annullato): stesso azzeramento
     LaunchedEffect(vm.focusSignal) {
@@ -267,8 +280,10 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
             AppLog.i("Focus ritrovato con " + (if (drag != null) "un trascinamento" else "un menu") + " a metà: azzerato")
         }
         drag = null
+        settling = null
         menuItem = null
         menuFading = false
+        menuHeld = false
         vm.clearReorderPreview()
     }
     val edit = vm.editMode
@@ -307,54 +322,81 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
         return null
     }
 
-    /**
-     * Come Launcher3: la cartella si crea solo se il dito è vicino al centro dell'icona di destinazione
-     * (entro ~0,55 volte la grandezza dell'icona); sul bordo invece l'icona va tra le altre.
-     */
+    /** Rettangolo sullo schermo delle celle a partire da [t] (dock o pagina). */
+    fun cellRect(t: Triple<Int, Int, Int>, sx: Int, sy: Int): Rect = if (t.first < 0) {
+        if (landscape) {
+            val h = dockRect.height / vm.dockCount
+            Rect(dockRect.left, dockRect.top + t.second * h, dockRect.right, dockRect.top + (t.second + 1) * h)
+        } else {
+            val w = dockRect.width / vm.dockCount
+            Rect(dockRect.left + t.second * w, dockRect.top, dockRect.left + (t.second + 1) * w, dockRect.bottom)
+        }
+    } else {
+        val w = gridRect.width / vm.gridCols
+        val h = gridRect.height / vm.gridRows
+        Rect(gridRect.left + t.second * w, gridRect.top + t.third * h, gridRect.left + (t.second + sx) * w, gridRect.top + (t.third + sy) * h)
+    }
+
+    /** Come Launcher3: la cartella si crea solo se il dito è vicino al centro dell'icona vera; sul bordo l'icona va tra le altre. */
     fun mergeAt(p: Offset, item: HomeItem, t: Triple<Int, Int, Int>): Boolean {
         if (item !is AppItem || item.spanX != 1 || item.spanY != 1) return false
         val hit = vm.hitAt(t.first, t.second, t.third, item.id) ?: return false
         if (!(hit is AppItem || (hit is FolderItem && hit.spanX == 1 && hit.spanY == 1))) return false
         // l'icona si è già spostata per far posto (anteprima): la cella è libera
         if (hit.id in vm.reorderPreview) return false
-        val c: Offset
-        val icon: Float
-        if (t.first < 0) {
-            if (dockRect == Rect.Zero) return false
-            if (landscape) {
-                val h = dockRect.height / vm.dockCount
-                c = Offset(dockRect.center.x, dockRect.top + (t.second + 0.5f) * h)
-                icon = minOf(dockRect.width, h) * 0.62f
-            } else {
-                val w = dockRect.width / vm.dockCount
-                c = Offset(dockRect.left + (t.second + 0.5f) * w, dockRect.center.y)
-                icon = minOf(w, dockRect.height) * 0.62f
-            }
-        } else {
-            if (gridRect == Rect.Zero) return false
-            val cw = gridRect.width / vm.gridCols
-            val ch = gridRect.height / vm.gridRows
-            val labels = s.showLabels
-            val base = if (labels) minOf(cw * 0.62f, ch * 0.50f) else minOf(cw * 0.82f, ch * 0.72f)
-            icon = minOf(base * s.iconScale, with(density) { 96.dp.toPx() })
-            val lift = if (labels) with(density) { 9.dp.toPx() } else 0f
-            c = Offset(gridRect.left + (t.second + 0.5f) * cw, gridRect.top + (t.third + 0.5f) * ch - lift)
-        }
-        return (p - c).getDistance() < icon * 0.55f
+        val c = spots.center(hit.id) ?: return false
+        val icon = spots.size(hit.id)?.width ?: return false
+        val cell = cellRect(t, 1, 1)
+        val half = minOf(minOf(c.x - cell.left, cell.right - c.x), minOf(c.y - cell.top, cell.bottom - c.y))
+        return (p - c).getDistance() < folderRadius(half, icon)
     }
 
-    val hiddenIds: Set<String> = drag?.let { setOf(it.item.id) + it.collected } ?: emptySet()
+    // lo stesso insieme finché non cambia davvero: prima era nuovo a ogni movimento del dito e ricomponeva tutte le pagine
+    val hiddenIds by remember {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val st = settling
+            (drag?.let { setOf(it.item.id) + it.collected } ?: emptySet<String>()) +
+                (if (st?.toId != null && !st.into) setOf(st.toId) else emptySet())
+        }
+    }
 
-    val cb = remember {
+    /** Dopo un rilascio: l'elemento vola dov'è finito davvero (cella, cartella, posto di prima) invece di comparire di colpo. */
+    fun settle(d: DragState, at: Triple<Int, Int, Int>?) {
+        val appId = (d.item as? AppItem)?.appId
+        val same = vm.items.firstOrNull { it.id == d.item.id }
+        val dest = same
+            ?: appId?.let { a -> vm.items.firstOrNull { it is FolderItem && a in it.appIds } }
+            ?: at?.let { vm.hitAt(it.first, it.second, it.third, null) }
+        val seen = dest != null && (dest.page == -1 || dest.page == pagerState.currentPage)
+        settling = Settling(d, if (seen) dest?.id else null, into = same == null)
+        drag = null
+        if (seen && same == null) {
+            // la cartella che riceve l'app fa un piccolo rimbalzo
+            popId = dest?.id
+            scope.launch {
+                popScale.snapTo(0.88f)
+                popScale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 420f))
+            }
+        }
+    }
+    LaunchedEffect(settling) {
+        val st = settling ?: return@LaunchedEffect
+        st.fly(spots, s.animFactor)
+        if (settling === st) settling = null
+    }
+
+    // rifatto alla rotazione: le funzioni qui sopra dipendono dall'orientamento (prima la dock in orizzontale sbagliava posto)
+    val cb = remember(landscape) {
         DragCallbacks(
             start = { item, pos ->
                 // il menu rapido non sparisce di colpo: si dissolve mentre l'icona si solleva
                 if (menuItem != null) menuFading = true
-                if (!vm.blockedByLock()) drag = DragState(item, pos)
+                if (!vm.blockedByLock()) drag = DragState(item, pos, spots.center(item.id), spots.size(item.id))
             },
             move = { pos -> drag?.pos = pos },
             end = {
                 val d = drag
+                var at: Triple<Int, Int, Int>? = null
                 if (d != null) {
                     val main = d.item
                     val extra = d.collected.map { it.removePrefix("app:") }
@@ -369,6 +411,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                         Haptics.confirm(view)
                     } else {
                         val t = targetOf(d.pos, main)
+                        at = t
                         if (t != null) {
                             vm.dropItem(main, t.first, t.second, t.third, merge = mergeAt(d.pos, main, t))
                             Haptics.confirm(view)
@@ -380,7 +423,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                 }
                 // gli elementi sono già nelle posizioni dell'anteprima: tolgo l'anteprima senza scatti
                 vm.clearReorderPreview()
-                drag = null
+                if (d != null) settle(d, at)
             },
             collect = { it ->
                 val d = drag
@@ -388,12 +431,16 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                     if (it.id in d.collected) d.collected.remove(it.id) else d.collected.add(it.id)
                     Haptics.tick(view)
                 }
-            }
+            },
+            menuRelease = { menuHeld = false },
+            spots = spots,
+            pop = { id -> if (id == popId) popScale.value else 1f }
         )
     }
     // come Launcher3: alla rotazione i trascinamenti e i menu aperti vengono annullati
     LaunchedEffect(landscape) {
         drag = null
+        settling = null
         menuItem = null
         vm.folderAnchor = Rect.Zero
         gridRect = Rect.Zero
@@ -401,6 +448,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
     }
     val onMenu: (HomeItem, Rect) -> Unit = { item, rect ->
         menuFading = false
+        menuHeld = true
         menuItem = item
         menuRect = rect
     }
@@ -493,6 +541,7 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                 vm.dropAppsAt(listOf(e.appId) + e.extras, t?.first, t?.second ?: 0, t?.third ?: 0, e.fromFolder, merge)
             } else if (t != null) vm.dropFromDrawer(e.appId, t.first, t.second, t.third, merge) else vm.addToHome(e.appId)
             Haptics.confirm(view)
+            settle(d, t)
         }
         vm.clearReorderPreview()
         drag = null
@@ -500,21 +549,35 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
         vm.drawerDrag = null
     }
 
-    // anteprima dello spostamento, come Launcher3: fermo su un posto occupato per 650 ms,
-    // gli altri elementi scivolano dove finiranno; sopra un'app o una cartella invece compare l'anteprima cartella
-    val hoverKey = drag?.let { dd -> targetOf(dd.pos, dd.item)?.let { t -> listOf(dd.item.id, t, dd.collected.size, mergeAt(dd.pos, dd.item, t)) } }
-    val dragging = drag != null
+    // Dove cadrebbe l'elemento adesso. Cambia solo passando da una cella all'altra: muovere il dito dentro la stessa
+    // cella non ricompone la Home.
+    val hover by remember(landscape) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            drag?.let { dd ->
+                targetOf(dd.pos, dd.item)?.let { t ->
+                    DragHover(dd.item.id, t, dd.collected.size, mergeAt(dd.pos, dd.item, t), vm.hitAt(t.first, t.second, t.third, dd.item.id)?.id)
+                }
+            }
+        }
+    }
+    // anteprima dello spostamento, come Launcher3: fermo su un posto occupato, gli altri elementi scivolano dove
+    // finiranno; sopra un'app o una cartella invece compare l'anteprima cartella
+    val dragging = drag != null || settling != null
     LaunchedEffect(dragging) { if (!dragging) vm.dragSnapshot = null }
-    LaunchedEffect(hoverKey) {
+    LaunchedEffect(hover?.itemId, hover?.cell, hover?.collected, hover?.merge) {
+        // le icone erano già spostate: passando alla cella accanto l'attesa è più breve
+        val moving = vm.reorderPreview.isNotEmpty()
         vm.clearReorderPreview()
         val dd = drag ?: return@LaunchedEffect
-        @Suppress("UNCHECKED_CAST")
-        val t = (hoverKey?.get(1) as? Triple<Int, Int, Int>) ?: return@LaunchedEffect
+        val h = hover ?: return@LaunchedEffect
         // vicino al centro di un'app/cartella: anteprima cartella, niente spostamenti
-        if (hoverKey[3] == true) return@LaunchedEffect
-        vm.hitAt(t.first, t.second, t.third, dd.item.id) ?: return@LaunchedEffect
-        delay(650)
-        vm.showReorderPreview(dd.item, t.first, t.second, t.third)
+        if (h.merge) {
+            Haptics.tick(view)
+            return@LaunchedEffect
+        }
+        if (h.hitId == null) return@LaunchedEffect
+        delay(if (moving) 200 else 450)
+        vm.showReorderPreview(dd.item, h.cell.first, h.cell.second, h.cell.third)
         Haptics.tick(view)
     }
 
@@ -621,8 +684,11 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
         }
     }
     LaunchedEffect(zone) {
+        // la prima pagina gira presto, le successive con più calma (SCROLL_DELAY e RESCROLL_DELAY di Launcher3)
+        var wait = 500L
         while (zone != 0) {
-            delay(650)
+            delay(wait)
+            wait = 750L
             if (zone == 0) break
             val target = pagerState.currentPage + zone
             if (target >= vm.pageCount) {
@@ -775,9 +841,13 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                 beyondViewportPageCount = beyondPages,
                 flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
                     pagerState,
-                    snapAnimationSpec = androidx.compose.animation.core.tween(
-                        (Motion.PAGE_SNAP * s.animFactor).toInt(), easing = Motion.Standard
-                    )
+                    // una molla continua dalla velocità del dito; la curva a tempo di prima ripartiva da ferma e si sentiva uno scatto
+                    snapAnimationSpec = androidx.compose.animation.core.spring(
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow / (s.animFactor * s.animFactor),
+                        visibilityThreshold = 1f
+                    ),
+                    // basta il 40% della pagina, come SIGNIFICANT_MOVE_THRESHOLD di Launcher3
+                    snapPositionalThreshold = 0.4f
                 ),
                 userScrollEnabled = drag == null,
                 modifier = mod
@@ -880,16 +950,24 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
 
         // menu rapido
         val mi = menuItem
-        if (mi != null && !edit) {
-            QuickMenu(mi, menuRect, vm, host, fading = menuFading) { menuItem = null; menuFading = false }
+        if (mi != null && (!edit || menuFading)) {
+            QuickMenu(mi, menuRect, vm, host, fading = menuFading, held = menuHeld) { menuItem = null; menuFading = false }
         }
 
         // evidenzia la cella di destinazione e mostra l'elemento trascinato
         val d = drag
-        if (d != null && d.collected.isNotEmpty() && gridRect != Rect.Zero &&
-            d.pos.y < gridRect.top + gridRect.height * 0.35f
-        ) {
-            val inZone = d.pos.y < gridRect.top + folderZonePx
+        val groupBar by remember {
+            derivedStateOf {
+                val dd = drag
+                when {
+                    dd == null || dd.collected.isEmpty() || gridRect == Rect.Zero || dd.pos.y >= gridRect.top + gridRect.height * 0.35f -> 0
+                    dd.pos.y < gridRect.top + folderZonePx -> 2
+                    else -> 1
+                }
+            }
+        }
+        if (d != null && groupBar > 0) {
+            val inZone = groupBar == 2
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -908,113 +986,30 @@ fun HomeScreen(vm: LauncherViewModel, host: Host) {
                 )
             }
         }
-        val fhId = d?.let { dd ->
-            targetOf(dd.pos, dd.item)?.let { t ->
-                val h = vm.hitAt(t.first, t.second, t.third, dd.item.id)
-                if (h != null && mergeAt(dd.pos, dd.item, t)) h.id else null
-            }
-        }
+        val hv = hover
+        val fhId = hv?.takeIf { it.merge }?.hitId
         LaunchedEffect(fhId) { vm.folderHoverId = fhId }
-        if (d != null) {
-            val t = targetOf(d.pos, d.item)
-            if (t != null) {
-                val rect = if (t.first < 0) {
-                    if (landscape) {
-                        val h = dockRect.height / vm.dockCount
-                        Rect(dockRect.left, dockRect.top + t.second * h, dockRect.right, dockRect.top + (t.second + 1) * h)
-                    } else {
-                        val w = dockRect.width / vm.dockCount
-                        Rect(dockRect.left + t.second * w, dockRect.top, dockRect.left + (t.second + 1) * w, dockRect.bottom)
-                    }
-                } else {
-                    val w = gridRect.width / vm.gridCols
-                    val h = gridRect.height / vm.gridRows
-                    Rect(
-                        gridRect.left + t.second * w, gridRect.top + t.third * h,
-                        gridRect.left + (t.second + d.item.spanX) * w, gridRect.top + (t.third + d.item.spanY) * h
-                    )
-                }
-                val hit = vm.hitAt(t.first, t.second, t.third, d.item.id)
-                val folderPreview = hit != null && mergeAt(d.pos, d.item, t)
-                if (folderPreview) {
-                    // anteprima cartella: il cerchio lo disegna l'icona di destinazione, dietro di sé (GridItem)
-                } else {
-                    Box(
-                        Modifier
-                            .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
-                            .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
-                            .padding(4.dp)
-                            .background(cs.primary.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
-                    )
-                }
-            }
-            val di = d.item
-            val isBlock = di.spanX > 1 || di.spanY > 1
-            val cellWpx = if (gridRect.width > 0f) gridRect.width / vm.gridCols else 200f
-            val cellHpx = if (gridRect.height > 0f) gridRect.height / vm.gridRows else 200f
-            val pw = if (isBlock) cellWpx * di.spanX else with(density) { (64.dp * s.iconScale).toPx() }
-            val ph = if (isBlock) cellHpx * di.spanY else pw
-            // l'elemento "si solleva": cresce con un piccolo rimbalzo e prende un'ombra
-            val lift = remember(di.id) { androidx.compose.animation.core.Animatable(1f) }
-            val liftTo = if (isBlock) 1.04f else 1.12f
-            LaunchedEffect(di.id) {
-                lift.animateTo(liftTo, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 520f))
-            }
+        // sopra un'app o una cartella il cerchio lo disegna l'icona di destinazione, dietro di sé (GridItem)
+        if (d != null && hv != null && !hv.merge) {
+            val rect = cellRect(hv.cell, d.item.spanX, d.item.spanY)
             Box(
                 Modifier
-                    .offset { IntOffset((d.pos.x - pw / 2f).roundToInt(), (d.pos.y - ph / 2f).roundToInt()) }
-                    .size(with(density) { pw.toDp() }, with(density) { ph.toDp() })
-                    .graphicsLayer {
-                        scaleX = lift.value
-                        scaleY = lift.value
-                        shadowElevation = 14.dp.toPx() * ((lift.value - 1f) / (liftTo - 1f)).coerceIn(0f, 1f)
-                        shape = if (isBlock) androidx.compose.foundation.shape.GenericShape { sz, _ ->
-                            val inset = 5.dp.toPx()
-                            addRoundRect(androidx.compose.ui.geometry.RoundRect(inset, inset, sz.width - inset, sz.height - inset, androidx.compose.ui.geometry.CornerRadius(28.dp.toPx())))
-                        } else RoundedCornerShape(18.dp)
-                        clip = false
-                    }
-            ) {
-                val iconDp = with(density) { pw.toDp() }
-                when (di) {
-                    is AppItem -> {
-                        val extras = d.collected.take(3).mapNotNull { vm.apps[it.removePrefix("app:")] }
-                        extras.forEachIndexed { i, a ->
-                            Box(Modifier.offset((6 * (i + 1)).dp, (6 * (i + 1)).dp).alpha(0.85f)) {
-                                AppIcon(a, iconDp, s.themedIcons)
-                            }
-                        }
-                        vm.apps[di.appId]?.let { a -> AppIcon(a, iconDp, s.themedIcons) }
-                        if (d.collected.isNotEmpty()) {
-                            Box(
-                                Modifier.align(Alignment.TopEnd).size(22.dp).clip(CircleShape).background(cs.primary),
-                                contentAlignment = Alignment.Center
-                            ) { Text("${d.collected.size + 1}", color = cs.onPrimary, fontSize = 12.sp) }
-                        }
-                    }
-                    is FolderItem -> if (!di.big) FolderIcon(di, vm.apps, iconDp, s.themedIcons)
-                    else Box(
-                        Modifier.fillMaxSize().padding(6.dp)
-                            .clip(RoundedCornerShape(32.dp))
-                            .background(cs.surfaceContainerHigh.copy(alpha = 0.8f))
+                    .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
+                    .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
+                    .padding(4.dp)
+                    .background(cs.primary.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
+            )
+        }
+        val st = settling
+        (d ?: st?.drag)?.let { g ->
+            key(g) {
+                DragGhost(
+                    g, st?.takeIf { it.drag === g && d == null }, vm, spots,
+                    androidx.compose.ui.geometry.Size(
+                        if (gridRect.width > 0f) gridRect.width / vm.gridCols else 200f,
+                        if (gridRect.height > 0f) gridRect.height / vm.gridRows else 200f
                     )
-                    else -> {
-                        // il widget vero (fotografato all'inizio del trascinamento), sollevato con l'ombra
-                        val snap = vm.dragSnapshot?.takeIf { it.first == di.id }?.second
-                        if (snap != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = snap,
-                                contentDescription = null,
-                                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
-                                modifier = Modifier.fillMaxSize().padding(5.dp).clip(RoundedCornerShape(28.dp))
-                            )
-                        } else Box(
-                            Modifier.fillMaxSize().padding(5.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(cs.surfaceContainerHigh.copy(alpha = 0.6f))
-                        )
-                    }
-                }
+                )
             }
         }
     }
@@ -1268,6 +1263,8 @@ private fun HomePage(
         val cw = maxWidth / vm.gridCols
         val ch = maxHeight / vm.gridRows
         SideEffectCells(vm, cw, ch)
+        // le icone tremolano solo sulle pagine che si vedono: le altre consumavano fotogrammi per niente
+        val onScreen by remember { derivedStateOf { abs(page - pagerState.currentPage - pagerState.currentPageOffsetFraction) < 1f } }
         for (item in vm.items) {
             if (item.page == page) {
                 key(item.id) {
@@ -1286,15 +1283,15 @@ private fun HomePage(
                     val tx by animateFloatAsState(goX, moveSpec, label = "rx")
                     val ty by animateFloatAsState(goY, moveSpec, label = "ry")
                     val leaving = rp != null && rp.first != page
-                    // per il solo fotogramma prima dello scatto resta invisibile
-                    val waiting = justDropped && (tx != goX || ty != goY)
-                    val mod = Modifier.offset(cw * tx, ch * ty).alpha(if (waiting) 0f else if (leaving) 0.35f else 1f)
+                    // nascosto o appena arrivato: è già nel posto giusto, senza aspettare l'animazione
+                    val direct = hidden || justDropped
+                    val mod = Modifier.offset(cw * (if (direct) goX else tx), ch * (if (direct) goY else ty)).alpha(if (leaving) 0.35f else 1f)
                         .then(if (s.pageEffect == "wave") Modifier.waveIcon(pagerState, page, item.x) else Modifier)
                     when (item) {
-                        is AppItem -> GridItem(item, vm, host, cw, ch, s.showLabels, hidden, cb, onMenu, mod)
+                        is AppItem -> GridItem(item, vm, host, cw, ch, s.showLabels, hidden, cb, onMenu, mod, onScreen = onScreen)
                         is FolderItem ->
                             if (item.big) BigFolderCell(item, vm, host, cw, ch, hidden, cb, onMenu, mod)
-                            else GridItem(item, vm, host, cw, ch, s.showLabels, hidden, cb, onMenu, mod)
+                            else GridItem(item, vm, host, cw, ch, s.showLabels, hidden, cb, onMenu, mod, onScreen = onScreen)
                         is WidgetItem, is StackItem -> WidgetCell(item, vm, host, cw, ch, hidden, cb, mod)
                     }
                 }
@@ -1459,7 +1456,7 @@ private fun Modifier.itemGestures(
                     if (vm.editMode) {
                         started = true
                         curCb.start(curItem, holder.root + pos)
-                    }
+                    } else curMenu(curItem, holder.window) // subito, come Launcher3: se poi il dito si muove svanisce
                 },
                 onDrag = { ch, _ ->
                     if (!started && (ch.position - lpPos).getDistance() > slop) {
@@ -1470,11 +1467,11 @@ private fun Modifier.itemGestures(
                     if (started) curCb.move(holder.root + ch.position)
                 },
                 onDragEnd = {
-                    if (started) curCb.end() else curMenu(curItem, holder.window)
+                    if (started) curCb.end() else curCb.menuRelease()
                     started = false
                 },
                 onDragCancel = {
-                    if (started) curCb.end()
+                    if (started) curCb.end() else curCb.menuRelease()
                     started = false
                 }
             )
@@ -1531,7 +1528,8 @@ private fun GridItem(
     cb: DragCallbacks,
     onMenu: (HomeItem, Rect) -> Unit,
     modifier: Modifier,
-    scale: Float = 1f
+    scale: Float = 1f,
+    onScreen: Boolean = true
 ) {
     val s = vm.settings
     val holder = remember { BoundsHolder() }
@@ -1552,7 +1550,7 @@ private fun GridItem(
                     holder.window = it.boundsInWindow()
                 }
                 .alpha(if (hidden) 0f else 1f)
-                .jiggle(edit && !hidden, item.id.hashCode())
+                .jiggle(edit && !hidden && onScreen, item.id.hashCode())
                 .itemGestures(item, vm, holder, cb, onMenu) {
                     when (val cur = curItem) {
                         is AppItem -> vm.apps[cur.appId]?.let { a -> host.launch(a, holder.window) }
@@ -1578,6 +1576,7 @@ private fun GridItem(
             Box(
                 Modifier
                     .size(iconSize)
+                    .onPlaced { cb.spots.put(item.id, it) }
                     .drawBehind {
                         if (ring > 0.001f) {
                             val r = size.minDimension / 2f * 1.3f * (0.75f + 0.25f * ring)
@@ -1589,7 +1588,7 @@ private fun GridItem(
                         }
                     }
                     .graphicsLayer {
-                        val sc = 1f + (targetScale - 1f) * ring
+                        val sc = (1f + (targetScale - 1f) * ring) * cb.pop(item.id)
                         scaleX = sc; scaleY = sc
                     }
                     .then(
@@ -1684,7 +1683,7 @@ private fun BigFolderCell(
     val curFolder by rememberUpdatedState(folder)
     val edit = vm.editMode
     val iconSize = minOf(cellW * 0.64f, cellH * 0.64f) * s.iconScale
-    Box(modifier.size(cellW * 2, cellH * 2).padding(6.dp)) {
+    Box(modifier.size(cellW * 2, cellH * 2).padding(6.dp).onPlaced { cb.spots.put(folder.id, it) }) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -1801,6 +1800,7 @@ private fun WidgetCell(
             .returnItem(vm, item)
             .size(cellW * animW, cellH * animH)
             .padding(horizontal = padH, vertical = padV)
+            .onPlaced { cb.spots.put(item.id, it) }
             .alpha(if (hidden) 0f else 1f)
     ) {
         Box(
@@ -2067,6 +2067,7 @@ internal fun QuickMenu(
     vm: LauncherViewModel,
     host: Host,
     fading: Boolean = false,
+    held: Boolean = false,
     onDismiss: () -> Unit
 ) {
     // compare crescendo un poco; quando inizi a trascinare sparisce in dissolvenza (come Launcher3)
@@ -2102,7 +2103,8 @@ internal fun QuickMenu(
         alignment = Alignment.TopStart,
         offset = IntOffset(x.roundToInt(), y.roundToInt()),
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+        // finché il dito che l'ha aperto è giù (o l'icona si sta spostando) non prende il focus: il trascinamento resta alla Home
+        properties = PopupProperties(focusable = !held && !fading)
     ) {
         Column(
             Modifier.width(menuW).graphicsLayer {

@@ -53,4 +53,15 @@ class PureLogicTest {
         assertEquals('#', letterOf("7-Zip"))
         assertEquals('#', letterOf(""))
     }
+
+    @Test fun drop_isQuickNearbyAndNeverTooSlow() {
+        assertEquals(100, dropDuration(0f))
+        assertEquals(500, dropDuration(5000f))
+        assertTrue("più lontano, più tempo", dropDuration(150f) < dropDuration(400f))
+    }
+
+    @Test fun folderRadius_isBetweenIconAndCellEdge() {
+        val r = folderRadius(cellHalf = 120f, iconSize = 160f)
+        assertTrue("oltre l'icona visibile, dentro la cella: $r", r > 0.92f * 80f && r < 120f)
+    }
 }

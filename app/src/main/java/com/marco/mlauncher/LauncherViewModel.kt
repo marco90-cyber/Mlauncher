@@ -2613,7 +2613,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val small = sx == 1 && sy == 1 && target.spanX == 1 && target.spanY == 1
             if (small && !merge && insertShift(item, page, x, y)) {
                 // spostata tra le altre
-            } else if (small && merge && page >= 0 && item is AppItem && target is AppItem) {
+            } else if (small && merge && item is AppItem && target is AppItem) {
                 val f = FolderItem(UUID.randomUUID().toString(), "Cartella", listOf(target.appId, item.appId), page, target.x, target.y)
                 items.remove(item)
                 items.remove(target)
@@ -2965,7 +2965,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 items.add(AppItem(appId, page, x, y))
                 if (page >= 0) ensurePages(page)
             }
-            t is AppItem && page >= 0 && t.appId != appId -> {
+            t is AppItem && t.appId != appId -> {
                 items.remove(t)
                 items.add(FolderItem(UUID.randomUUID().toString(), "Cartella", listOf(t.appId, appId), page, t.x, t.y))
             }
