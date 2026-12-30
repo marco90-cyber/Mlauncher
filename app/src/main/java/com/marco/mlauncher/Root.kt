@@ -37,6 +37,8 @@ fun Root(vm: LauncherViewModel, host: Host) {
         if (vm.overlay == Overlay.NONE) focus.clearFocus(force = true)
         if (vm.overlay != Overlay.SETTINGS) {
             vm.settingsPage = null
+            vm.materialBack = false
+            vm.mineBack = false
             vm.settingsQuery = ""
             vm.settingsHighlight = null
             vm.settings.previewLand = null

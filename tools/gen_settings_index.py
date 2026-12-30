@@ -2,7 +2,7 @@
 import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 # righe condivise da più pagine: le rimetto dove vengono chiamate, così la ricerca le trova in ognuna
-for name in ("ThemedIconRows", "LightDarkRow", "SwitchStyleRow"):
+for name in ("ThemedIconRows", "LightDarkRow", "SwitchStyleRow", "FontLink"):
     block = re.search(r'^(?:/\*\*[^\n]*\*/\n)?@Composable\nprivate fun %s\(.*?^\}\n' % name, src, re.M | re.S)
     if block:
         body = block.group().split("{\n", 1)[1].rsplit("}", 1)[0]

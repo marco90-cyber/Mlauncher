@@ -139,19 +139,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun settingsBack() {
         val p = settingsPage
         settingsPage = when {
-            p != null && p.startsWith("mat_") -> "material"
+            // dock, cartelle e cassetto aperti da «Personalizza tema» tornano lì
+            p != null && (p.startsWith("mat_") || (materialBack && p in setOf("dock", "folders", "drawer"))) -> {
+                materialBack = false
+                "material"
+            }
             // venendo dalla pagina «Personale» si torna lì
             mineBack && p != null && p != "mytheme" -> {
                 mineBack = false
                 "mytheme"
             }
-            p == "fonts" -> "iconstyle"
-            p == "mytheme" -> "theme"
+            p == "fonts" || p == "mytheme" -> "theme"
+            p == "clock" -> "widgets"
+            p == "log" -> "backup"
             else -> {
                 mineBack = false
                 null
             }
         }
+    }
+
+    /** Dock, cartelle o cassetto aperti da «Personalizza tema». */
+    var materialBack = false
+
+    /** Apre la pagina di un elemento da «Personalizza tema». */
+    fun openMaterial(el: String) {
+        materialBack = true
+        settingsPage = matPage(el)
     }
 
     /** Si sta modificando il tema Personale da una pagina collegata: il tasto indietro torna alla sua pagina. */

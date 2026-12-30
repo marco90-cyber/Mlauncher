@@ -167,6 +167,14 @@ val MAT_ELEMENTS = listOf(
     "drawer" to "Cassetto app"
 )
 
+/** La pagina delle impostazioni con l'aspetto di un elemento: dock, cartelle e cassetto hanno tutto nella loro. */
+fun matPage(el: String) = when (el) {
+    "dock" -> "dock"
+    "folder" -> "folders"
+    "drawer" -> "drawer"
+    else -> "mat_$el"
+}
+
 class LauncherSettings(private val sp: SharedPreferences) {
     /** orientazione reale del telefono (aggiornata da Root) */
     var actualLand by mutableStateOf(false)

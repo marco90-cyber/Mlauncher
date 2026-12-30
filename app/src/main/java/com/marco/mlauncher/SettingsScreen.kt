@@ -28,9 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,22 +37,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.AccountBox
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,7 +108,8 @@ private val themeNames = mapOf("auto" to "Automatico", "light" to "Chiaro", "dar
 private fun pageTitle(key: String?) = when (key) {
     "home" -> "Schermata Home"
     "dock" -> "Dock"
-    "icons" -> "Notifiche e app nascoste"
+    "icons" -> "Notifiche"
+    "apps" -> "App nascoste e bloccate"
     "theme" -> "Tema"
     "mytheme" -> "Personale"
     "material" -> "Personalizza tema"
@@ -128,7 +119,7 @@ private fun pageTitle(key: String?) = when (key) {
     "anim" -> "Animazioni"
     "folders" -> "Cartelle"
     "drawer" -> "Cassetto app"
-    "widgets" -> "Widget e meteo"
+    "widgets" -> "Widget, orologio e meteo"
     "minus" -> "Pagina dei feed"
     "search" -> "Ricerca"
     "gestures" -> "Gesti e vibrazione"
@@ -209,6 +200,9 @@ private fun MotoGroup(content: @Composable () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(motoGap(st))
     ) { content() }
 }
+
+/** Pagine da cui si entra in un sottomenu: tornando indietro si ritrova il punto dov'eri. */
+private val PARENT_PAGES = setOf("theme", "material", "iconstyle", "widgets", "backup")
 
 /** Voce delle impostazioni da evidenziare (arrivando dalla ricerca). */
 private val LocalSettingsHighlight = androidx.compose.runtime.compositionLocalOf<String?> { null }
@@ -351,7 +345,7 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(
-                        if (p == null || p == "material" || p == "iconstyle")
+                        if (p == null || p in PARENT_PAGES)
                             keptScroll.getOrPut(p) { androidx.compose.foundation.ScrollState(0) }
                         else rememberScrollState()
                     )
@@ -364,6 +358,7 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                     "home" -> PageHome(vm)
                     "dock" -> PageDock(vm)
                     "icons" -> PageIcons(vm, host)
+                    "apps" -> PageApps(vm, host)
                     "folders" -> PageFolders(vm)
                     "drawer" -> PageDrawer(vm)
                     "widgets" -> PageWidgets(vm, host)
@@ -373,13 +368,10 @@ fun SettingsScreen(vm: LauncherViewModel, host: Host) {
                     "look", "theme" -> PageTheme(vm)
                     "mytheme" -> PageMine(vm, host)
                     "material" -> PageMaterial(vm)
-                    "mat_dock" -> PageMatDock(vm)
-                    "mat_folder" -> PageMatFolder(vm)
                     "mat_indicator" -> PageMatIndicator(vm)
                     "mat_widgets" -> PageMatWidgets(vm)
                     "mat_panels" -> PageMatPanels(vm)
                     "mat_menus" -> PageMatMenus(vm)
-                    "mat_drawer" -> PageMatDrawer(vm)
                     "iconstyle" -> PageIconStyle(vm)
                     "fonts" -> PageFonts(vm, host)
                     "clock" -> PageClock(vm, host)
@@ -474,32 +466,31 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
     val themeTitle = LauncherThemes.of(s.launcherTheme)?.title ?: vm.myThemeName
     val sections = listOf(
         "Aspetto" to listOf(
-            Cat("theme", "Tema", "$themeTitle · ${(themeNames[s.theme] ?: "").lowercase()} · colori, chiaro o scuro, interruttori", Icons.Default.Star),
-            Cat("wallpaper", "Sfondo", "Foto, sfondi inclusi, Crea il tuo sfondo, effetti", Icons.Default.Create),
-            Cat("iconstyle", "Icone e nomi delle app", "Forma: ${shapeNames[s.iconShape] ?: ""} · pacchetto icone, nomi" + (if (s.themedIcons) " · Material You" else ""), Icons.Default.AccountBox),
-            Cat("material", "Personalizza tema", "Aspetto di dock, cartelle, widget, indicatore, menu e cassetto", Icons.Default.Edit),
-            Cat("clock", "Orologio", "Widget orologio: " + (CLOCK_STYLES.firstOrNull { it.first == s.clockStyle }?.second ?: ""), Icons.Default.DateRange),
-            Cat("anim", "Animazioni", "Ritorno alla Home, cambio pagina, velocità", Icons.Default.Refresh)
+            Cat("theme", "Tema", "$themeTitle · ${(themeNames[s.theme] ?: "").lowercase()} · colori, chiaro o scuro, carattere, interruttori", CatIcons.theme),
+            Cat("material", "Personalizza tema", "Aspetto di dock, cartelle, widget, indicatore, menu e cassetto", CatIcons.sliders),
+            Cat("wallpaper", "Sfondo", "Foto, sfondi inclusi, Crea il tuo sfondo, effetti", CatIcons.wallpaper),
+            Cat("iconstyle", "Icone e nomi delle app", "Forma: ${shapeNames[s.iconShape] ?: ""} · pacchetto icone, nomi" + (if (s.themedIcons) " · Material You" else ""), CatIcons.iconStyle),
+            Cat("anim", "Animazioni", "Ritorno alla Home, cambio pagina, velocità", CatIcons.motion)
         ),
         "Home e app" to listOf(
             Cat("home", "Schermata Home", "Griglia ${s.cols}×${s.rows}, grandezza icone, pagine, " + (if (s.homeMode == "drawer") "app nel cassetto" else "tutte le app in Home") + ", rotazione", Icons.Default.Home),
-            Cat("dock", "Dock", "${s.dockSlots} icone · grandezza ${(s.dockSize * 100).toInt()}%", Icons.Default.Menu),
-            Cat("folders", "Cartelle", "Cartella aperta: posizione, grandezza, colonne, ordine", Icons.AutoMirrored.Filled.List),
+            Cat("dock", "Dock", if (s.hideDock) "Nascosta" else "${s.dockSlots} icone · grandezza ${(s.dockSize * 100).toInt()}% · forma e materiale", CatIcons.dock),
+            Cat("folders", "Cartelle", "Forma, sfondo, cartella aperta, cartelle intelligenti", CatIcons.folder),
             *(if (s.homeMode == "drawer") arrayOf(
-                Cat("drawer", "Cassetto app", "${if (s.drLayout == "list") "Elenco" else "Griglia"} · ${s.drCols} colonne · ordine, ricerca, app suggerite", Icons.Default.Menu)
+                Cat("drawer", "Cassetto app", "${if (s.drLayout == "list") "Elenco" else "Griglia"} · ${s.drCols} colonne · ordine, ricerca, sfondo", CatIcons.drawer)
             ) else arrayOf(
                 Cat("search", "Ricerca", (if (s.searchLook == "minus") "Come la pagina dei feed" else "Classica") + " · app cercate e più usate", Icons.Default.Search)
             )),
-            Cat("minus", "Pagina dei feed", if (s.minusOn) "Saluto con il tuo nome, ricerca e widget a sinistra della prima pagina" else "Spenta", Icons.Default.Person),
-            Cat("widgets", "Widget e meteo", "Città del meteo, stack di widget", Icons.Default.Add)
+            Cat("minus", "Pagina dei feed", if (s.minusOn) "Saluto con il tuo nome, ricerca e widget a sinistra della prima pagina" else "Spenta", CatIcons.feed),
+            Cat("widgets", "Widget, orologio e meteo", "Orologio: " + (CLOCK_STYLES.firstOrNull { it.first == s.clockStyle }?.second ?: "") + " · città del meteo, stack di widget", CatIcons.widgets)
         ),
         "Comportamento" to listOf(
-            Cat("gestures", "Gesti e vibrazione", "Scorri su e giù, doppio tocco, tasto Home · " + (if (s.haptics) "vibrazione attiva" else "vibrazione spenta"), Icons.Default.ThumbUp),
-            Cat("icons", "Notifiche e app nascoste", "Puntini delle notifiche · ${vm.hidden.size} app nascoste", Icons.Default.Notifications)
+            Cat("gestures", "Gesti e vibrazione", "Scorri su e giù, doppio tocco, tasto Home · " + (if (s.haptics) "vibrazione attiva" else "vibrazione spenta"), CatIcons.gestures),
+            Cat("icons", "Notifiche", "Badge sulle icone, puntino sulle app nuove", Icons.Default.Notifications),
+            Cat("apps", "App nascoste e bloccate", "${vm.hidden.size} nascoste · ${vm.locked.size} bloccate", CatIcons.lock)
         ),
         "Sistema" to listOf(
-            Cat("backup", "Backup e manutenzione", (if (s.autoBackup) "Backup automatico attivo" else "Backup automatico spento") + " · esporta, ripristina, riavvia", Icons.Default.Build),
-            Cat("log", "Registro log", if (vm.lastCrash != null) "C'è un errore registrato" else "Eventi ed errori del Launcher", Icons.Default.Warning),
+            Cat("backup", "Backup e manutenzione", (if (s.autoBackup) "Backup automatico attivo" else "Backup automatico spento") + " · " + (if (vm.lastCrash != null) "c'è un errore nel registro" else "esporta, ripristina, registro"), CatIcons.backup),
             Cat("info", "Informazioni", vm.updateInfo?.let { "Aggiornamento ${it.version} disponibile" } ?: "MLauncher ${vm.currentVersionName} · aggiornamenti, guida, benvenuto", Icons.Default.Info)
         )
     )
@@ -533,7 +524,6 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
                     trailingContent = {
                         // come Android 16: freccia per il sottomenu, separatore e interruttore principale
                         when (c.key) {
-                            "gestures" -> NavSwitch(s.haptics) { vm.setSetting("haptics", it) }
                             "minus" -> NavSwitch(s.minusOn) { vm.setSetting("minusOn", it) }
                             "backup" -> NavSwitch(s.autoBackup) {
                                 vm.setSetting("autoBackup", it)
@@ -591,9 +581,9 @@ private fun SettingsSearchResults(vm: LauncherViewModel, q: String) {
     val words = plainText(q).split(' ').filter { it.isNotBlank() }
     val drawerOn = vm.settings.homeMode == "drawer"
     val pages = listOf(
-        "home", "dock", "folders", "drawer", "search", "minus", "widgets", "gestures", "icons", "backup", "log", "info",
-        "theme", "wallpaper", "material", "iconstyle", "clock", "anim"
-    ) + MAT_ELEMENTS.map { "mat_" + it.first }
+        "home", "dock", "folders", "drawer", "search", "minus", "widgets", "gestures", "icons", "apps", "backup", "log", "info",
+        "theme", "wallpaper", "material", "iconstyle", "fonts", "clock", "anim"
+    ) + MAT_ELEMENTS.map { matPage(it.first) }.filter { it.startsWith("mat_") }
     val results = remember(q, drawerOn) {
         // ogni parola cercata vale anche con i suoi sinonimi (basta che ne compaia uno)
         val alts = words.map { w ->
@@ -1008,13 +998,8 @@ private fun PageHome(vm: LauncherViewModel) {
         }
         }
         if (s.homeMode == "all") {
-            SwitchRow(
-                "Cartelle intelligenti",
-                "Raggruppa le app in cartelle. Le app che non rientrano in nessun gruppo restano in Home, senza cartelle generiche",
-                s.autoFolders
-            ) { vm.setSetting("autoFolders", it) }
-            Dependent(s.autoFolders) { ChoiceRow("Raggruppa per", smartModes, s.smartMode) { vm.setSetting("smartMode", it) } }
             ChoiceRow(if (s.autoFolders) "Come disporre le app sciolte" else "Come disporre le app", orderOptions, s.homeOrder) { vm.setSetting("homeOrder", it) }
+            StyleLink(vm, "Cartelle automatiche", "folders")
         } else {
             SwitchRow(
                 "Aggiungi le nuove app in Home",
@@ -1067,15 +1052,28 @@ private fun PageHome(vm: LauncherViewModel) {
             "In orizzontale icone e widget restano nei posti corrispondenti, con la griglia orizzontale; la dock passa a lato. Spento: la Home resta in verticale",
             s.allowRotation
         ) { vm.setSetting("allowRotation", it) }
+        SwitchRow(
+            "Nascondi la barra di stato",
+            "Ora, batteria e notifiche spariscono dalla Home. Si cambia anche con l'azione «Barra di stato»",
+            s.hideStatusBar
+        ) { vm.setSetting("hideStatusBar", it) }
         StyleLink(vm, "Nomi delle app, forma delle icone", "iconstyle")
         StyleLink(vm, "Indicatore di pagina", "mat_indicator")
     }
 }
 
+/** Tutto sulla dock in una pagina sola: visibilità, misure, forma e materiale. */
 @Composable
 private fun PageDock(vm: LauncherViewModel) {
     val s = vm.settings
-    Group(null) { StyleLink(vm, "Aspetto della dock", "mat_dock") }
+    MaterialLivePreview(vm, "dock")
+    Group(null) {
+        SwitchRow(
+            "Nascondi la dock",
+            "Resta visibile solo mentre modifichi la Home. Si cambia anche con l'azione «Mostra/nascondi dock»",
+            s.hideDock
+        ) { vm.setSetting("hideDock", it) }
+    }
     OrientedGroup("Dimensioni", s) {
         SliderRow("Grandezza", "${(s.dockSize * 100).roundToInt()}%", s.dockSize, 0.8f..1.2f, 7) {
             vm.setSetting("dockSize", (it * 20).roundToInt() / 20f)
@@ -1089,6 +1087,14 @@ private fun PageDock(vm: LauncherViewModel) {
             if (v != s.dockBottom) vm.setSetting("dockBottom", v)
         }
     }
+    Group("Forma") {
+        ChoiceRow(
+            "Forma della dock",
+            listOf("float" to "Fluttuante (staccata dai bordi)", "bar" to "Barra a tutta larghezza", "tiles" to "Tessere singole (una per icona)"),
+            s.dockForm
+        ) { vm.setSetting("dockForm", it) }
+    }
+    MatEditor(vm, "dock", null)
 }
 
 @Composable
@@ -1125,7 +1131,18 @@ private fun PageIcons(vm: LauncherViewModel, host: Host) {
             )
         }
     }
-    Group("App") {
+    Group("App appena installate") {
+        SwitchRow(
+            "Puntino sulle app nuove",
+            "Nel cassetto: segna le app appena installate finché non le apri",
+            s.newAppDot
+        ) { vm.setSetting("newAppDot", it) }
+    }
+}
+
+@Composable
+private fun PageApps(vm: LauncherViewModel, host: Host) {
+    Group(null) {
         var lockedOpen by remember { mutableStateOf(false) }
         ListItem(
             headlineContent = { Text("App bloccate") },
@@ -1139,7 +1156,8 @@ private fun PageIcons(vm: LauncherViewModel, host: Host) {
                 onDismissRequest = { lockedOpen = false },
                 title = { Text("App bloccate") },
                 text = {
-                    Column {
+                    // con tante app l'elenco è più alto della finestra: scorre
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         if (vm.locked.isEmpty()) Text("Nessuna app bloccata. Tieni premuta un'app in Home e scegli \"Blocca con impronta\". Il blocco vale solo aprendo l'app da MLauncher: da recenti o notifiche si pu\u00f2 ancora aprire.")
                         vm.locked.toList().forEach { id ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1160,15 +1178,16 @@ private fun PageIcons(vm: LauncherViewModel, host: Host) {
             trailingContent = { Chevron() },
             supportingContent = { Text("${vm.hidden.size} nascoste") },
             colors = prefColors(),
-            modifier = Modifier.clickable { hiddenOpen = true }
+            modifier = Modifier.hl("App nascoste").clickable { hiddenOpen = true }
         )
         if (hiddenOpen) {
             AlertDialog(
                 onDismissRequest = { hiddenOpen = false },
                 title = { Text("App nascoste") },
                 text = {
-                    Column {
-                        if (vm.hidden.isEmpty()) Text("Nessuna app nascosta")
+                    // con tante app l'elenco è più alto della finestra: scorre
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (vm.hidden.isEmpty()) Text("Nessuna app nascosta. Tieni premuta un'app e scegli \"Nascondi\".")
                         vm.hidden.toList().forEach { id ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(vm.apps[id]?.label ?: id, Modifier.weight(1f))
@@ -1183,13 +1202,29 @@ private fun PageIcons(vm: LauncherViewModel, host: Host) {
     }
 }
 
+/** Voci del cassetto dentro «Avanzate»: arrivandoci dalla ricerca la sezione si apre da sola. */
+private val DRAWER_ADVANCED = setOf(
+    "Ricorda la posizione", "Sfondo della barra di ricerca", "Barra laterale A-Z", "Dimensione del testo", "Nome su due righe",
+    "Altezza delle righe", "Rientro laterale", "Margine superiore"
+)
+
+/** Tutto sul cassetto in una pagina sola: in vista le voci che si cambiano più spesso, il resto in «Avanzate». */
 @Composable
 private fun PageDrawer(vm: LauncherViewModel) {
     val s = vm.settings
+    val searched = LocalSettingsHighlight.current
+    var advanced by remember { mutableStateOf(searched in DRAWER_ADVANCED) }
+    DrawerPreview(vm)
     // la dimensione delle icone è la prima cosa che si cerca: sta in cima, non in fondo alla pagina
-    OrientedGroup("Dimensione delle icone", s) {
+    OrientedGroup("Icone e griglia", s) {
         SliderRow("Dimensione icone", "${(s.drIcon * 100).roundToInt()}%", s.drIcon, 0.7f..2.0f, 25) {
             vm.setSetting("drIcon", (it * 20).roundToInt() / 20f)
+        }
+        Dependent(s.drLayout == "grid") {
+            SliderRow("Colonne", "${s.drCols}", s.drCols.toFloat(), 3f..6f, 2) {
+                val v = it.roundToInt()
+                if (v != s.drCols) vm.setSetting("drCols", v)
+            }
         }
     }
     Group("Disposizione") {
@@ -1198,13 +1233,6 @@ private fun PageDrawer(vm: LauncherViewModel) {
             listOf("grid" to "Griglia", "list" to "Elenco"),
             s.drLayout
         ) { vm.setSetting("drLayout", it) }
-        ChoiceRow(
-            "Ordine delle app",
-            listOf("name" to "Per nome (A-Z)", "name_desc" to "Per nome (Z-A)", "usage" to "Più usate", "recent" to "Installate di recente"),
-            s.drSort
-        ) { vm.setSetting("drSort", it) }
-        SwitchRow("App suggerite", "Le 4 più usate in cima", s.drSuggest) { vm.setSetting("drSuggest", it) }
-        SwitchRow("Ricorda la posizione", "Riapre il cassetto dove l'avevi lasciato", s.drRemember) { vm.setSetting("drRemember", it) }
         Dependent(s.drLayout == "grid") {
             SwitchRow(
                 "Cassetto a pagine",
@@ -1212,42 +1240,30 @@ private fun PageDrawer(vm: LauncherViewModel) {
                 s.drPaged
             ) { vm.setSetting("drPaged", it) }
         }
+        ChoiceRow(
+            "Ordine delle app",
+            listOf("name" to "Per nome (A-Z)", "name_desc" to "Per nome (Z-A)", "usage" to "Più usate", "recent" to "Installate di recente"),
+            s.drSort
+        ) { vm.setSetting("drSort", it) }
         SwitchRow(
             "Schede per categoria",
             "Tutte, Giochi, Social, Lavoro… in cima al cassetto",
             s.drTabs
         ) { vm.setSetting("drTabs", it) }
     }
-    Group("Ricerca e scorrimento") {
+    Group("Cosa mostrare") {
         SwitchRow("Barra di ricerca", "In cima al cassetto", s.drSearchBar) { vm.setSetting("drSearchBar", it) }
-        Dependent(s.drSearchBar) { SwitchRow("Sfondo della barra di ricerca", null, s.drSearchBg) { vm.setSetting("drSearchBg", it) } }
-        Dependent(!(s.drPaged && s.drLayout == "grid")) {
-            SwitchRow("Barra laterale A-Z", "Scorri veloce tra le lettere", s.drScrollbar) { vm.setSetting("drScrollbar", it) }
-        }
-    }
-    Group("Nomi delle app") {
+        SwitchRow("App suggerite", "Le 4 più usate in cima", s.drSuggest) { vm.setSetting("drSuggest", it) }
         SwitchRow("Mostra i nomi", null, s.drLabels) { vm.setSetting("drLabels", it) }
-        Dependent(s.drLabels) {
-            SliderRow("Dimensione del testo", "${s.drLabelSize} sp", s.drLabelSize.toFloat(), 9f..16f, 6) {
-                val v = it.roundToInt()
-                if (v != s.drLabelSize) vm.setSetting("drLabelSize", v)
-            }
-            SwitchRow("Nome su due righe", null, s.drTwoLine) { vm.setSetting("drTwoLine", it) }
-        }
-        SwitchRow(
-            "Puntino sulle app nuove",
-            "Segna le app appena installate finché non le apri",
-            s.newAppDot
-        ) { vm.setSetting("newAppDot", it) }
     }
+    val material = !s.matOf("drawer").plain
     Group("Sfondo") {
         // Quando il cassetto usa un materiale (vetro, Fluent…) il colore scelto non si vede: qui si decide
-        // tutto in un posto solo, senza passare da «Personalizza tema».
-        val material = !s.matOf("drawer").plain
+        // tutto in un posto solo; il materiale diverso da quello del tema sta in «Avanzate».
         val themeMaterial = s.matStyle != "standard" && s.matStyle != "none"
         ChoiceRow(
             "Sfondo del cassetto",
-            (if (material || themeMaterial) listOf("mat" to "Materiale del tema") else emptyList()) + DRAWER_BGS,
+            (if (material || themeMaterial) listOf("mat" to (if (material && !s.elFollow("drawer")) "Materiale proprio" else "Materiale del tema")) else emptyList()) + DRAWER_BGS,
             if (material) "mat" else s.drBg
         ) {
             if (it == "mat") {
@@ -1259,21 +1275,45 @@ private fun PageDrawer(vm: LauncherViewModel) {
             }
         }
         Dependent(!material) {
-            SliderRow("Opacità dello sfondo", "${s.drOpacity}%", s.drOpacity.toFloat(), 0f..100f, 19) {
-                val v = (it / 5f).roundToInt() * 5
+            SliderRow("Trasparenza del cassetto", "${100 - s.drOpacity}%", 100f - s.drOpacity, 0f..100f, 19) {
+                val v = 100 - (it / 5f).roundToInt() * 5
                 if (v != s.drOpacity) vm.setSetting("drOpacity", v)
             }
         }
         if (!material && s.drBg == "custom") DrawerColorRows(vm)
-        StyleLink(vm, "Materiale del cassetto", "mat_drawer")
     }
-    OrientedGroup("Griglia e spaziatura", s) {
-        Dependent(s.drLayout == "grid") {
-            SliderRow("Colonne", "${s.drCols}", s.drCols.toFloat(), 3f..6f, 2) {
+    Group(null) {
+        ListItem(
+            headlineContent = { Text("Avanzate") },
+            supportingContent = { Text(if (advanced) "Tocca per chiudere" else "Testo, spazi, barra A-Z, materiale") },
+            trailingContent = {
+                val turn by androidx.compose.animation.core.animateFloatAsState(if (advanced) 180f else 0f, label = "avanzate")
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (advanced) "Chiudi" else "Apri",
+                    modifier = Modifier.graphicsLayer { rotationZ = turn }
+                )
+            },
+            colors = prefColors(),
+            modifier = Modifier.clickable { advanced = !advanced }
+        )
+    }
+    if (!advanced) return
+    Group("Testo e scorrimento") {
+        Dependent(s.drLabels) {
+            SliderRow("Dimensione del testo", "${s.drLabelSize} sp", s.drLabelSize.toFloat(), 9f..16f, 6) {
                 val v = it.roundToInt()
-                if (v != s.drCols) vm.setSetting("drCols", v)
+                if (v != s.drLabelSize) vm.setSetting("drLabelSize", v)
             }
+            SwitchRow("Nome su due righe", null, s.drTwoLine) { vm.setSetting("drTwoLine", it) }
         }
+        Dependent(s.drSearchBar) { SwitchRow("Sfondo della barra di ricerca", null, s.drSearchBg) { vm.setSetting("drSearchBg", it) } }
+        Dependent(!(s.drPaged && s.drLayout == "grid")) {
+            SwitchRow("Barra laterale A-Z", "Scorri veloce tra le lettere", s.drScrollbar) { vm.setSetting("drScrollbar", it) }
+        }
+        SwitchRow("Ricorda la posizione", "Riapre il cassetto dove l'avevi lasciato", s.drRemember) { vm.setSetting("drRemember", it) }
+    }
+    OrientedGroup("Spazi", s) {
         SliderRow("Altezza delle righe", "${(s.drRowH * 100).roundToInt()}%", s.drRowH, 0.6f..1.6f, 9) {
             vm.setSetting("drRowH", (it * 20).roundToInt() / 20f)
         }
@@ -1284,6 +1324,70 @@ private fun PageDrawer(vm: LauncherViewModel) {
         SliderRow("Margine superiore", "${s.drTop} dp", s.drTop.toFloat(), 0f..48f, 0) {
             val v = it.roundToInt()
             if (v != s.drTop) vm.setSetting("drTop", v)
+        }
+    }
+    MatEditor(vm, "drawer", "Colore pieno (scegli in Sfondo)", showCorner = false)
+}
+
+/** Il cassetto in miniatura: sfondo, colonne, grandezza delle icone, nomi, ricerca e barra A-Z come sono adesso. */
+@Composable
+private fun DrawerPreview(vm: LauncherViewModel) {
+    val s = vm.settings
+    val cs = MaterialTheme.colorScheme
+    val dm = s.matOf("drawer")
+    val plainBg = when (s.drBg) {
+        "tonal" -> cs.primaryContainer
+        "dark" -> Color.Black
+        "neutral" -> cs.surfaceContainerHighest
+        "custom" -> drawerCustomColor(s)
+        else -> cs.surface
+    }
+    val fg = if (dm.plain) bestTextOn(plainBg) else matContentColor(dm)
+    val list = s.drLayout == "list"
+    val icon = (28.dp * s.drIcon).coerceIn(18.dp, 42.dp)
+    val cols = if (list) 1 else s.drCols
+    val shown = vm.sortedApps.filter { it.id !in vm.hidden }.take(cols * 3)
+    Box(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(230.dp)
+            .clip(RoundedCornerShape(28.dp)).background(previewWallpaper)
+    ) {
+        vm.wallBitmap?.let {
+            androidx.compose.foundation.Image(it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Row(
+            Modifier.fillMaxSize()
+                .then(if (dm.plain) Modifier.background(plainBg.copy(alpha = s.drOpacity / 100f)) else Modifier.matLook(dm, 28.dp, minOpacity = 40))
+                .padding(14.dp)
+        ) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (s.drSearchBar) Box(
+                    Modifier.fillMaxWidth().height(26.dp).clip(CircleShape)
+                        .background(fg.copy(alpha = if (s.drSearchBg) 0.14f else 0f)).padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) { Icon(Icons.Default.Search, contentDescription = null, tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(14.dp)) }
+                shown.chunked(cols).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        row.forEach { app ->
+                            if (list) {
+                                AppIcon(app, icon, s.themedIcons)
+                                if (s.drLabels) Box(Modifier.padding(start = 12.dp).size(96.dp, 6.dp).clip(CircleShape).background(fg.copy(alpha = 0.55f)))
+                            } else Column(
+                                Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                AppIcon(app, icon, s.themedIcons)
+                                if (s.drLabels) Box(Modifier.size(26.dp, 5.dp).clip(CircleShape).background(fg.copy(alpha = 0.55f)))
+                            }
+                        }
+                        if (!list) repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            if (s.drScrollbar && (list || !s.drPaged)) Column(
+                Modifier.padding(start = 10.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) { repeat(9) { Box(Modifier.size(3.dp).clip(CircleShape).background(fg.copy(alpha = 0.5f))) } }
         }
     }
 }
@@ -1320,10 +1424,40 @@ private fun DrawerColorRows(vm: LauncherViewModel) {
     }
 }
 
+/** Tutto sulle cartelle in una pagina sola: icona, materiale, cartella aperta e raggruppamento automatico. */
 @Composable
 private fun PageFolders(vm: LauncherViewModel) {
     val s = vm.settings
-    Group(null) { StyleLink(vm, "Aspetto delle cartelle", "mat_folder") }
+    MaterialLivePreview(vm, "folder")
+    Group("Icona della cartella") {
+        ChoiceRow(
+            "Forma della cartella",
+            FOLDER_SHAPES,
+            s.folderShape,
+            preview = { FolderShapePreview(it) }
+        ) { vm.setSetting("folderShape", it) }
+        ChoiceRow(
+            "Anteprima della cartella",
+            listOf("grid" to "Griglia 3×3", "grid2" to "Griglia 2×2 (icone grandi)", "stack" to "Ventaglio"),
+            s.folderPreview,
+            preview = { FolderPreview(it, s.folderBg, s.folderShape) }
+        ) { vm.setSetting("folderPreview", it) }
+    }
+    MatEditor(vm, "folder", "Aspetto originale (sfondo qui sotto)")
+    Group("Sfondo dell'icona") {
+        Dependent(s.matOf("folder").plain) {
+            ChoiceRow(
+                "Sfondo della cartella",
+                listOf("tonal" to "Tonale", "primary" to "Colore principale", "dark" to "Scuro trasparente", "glass" to "Vetro chiaro"),
+                s.folderBg,
+                preview = { FolderPreview(s.folderPreview, it, s.folderShape) }
+            ) { vm.setSetting("folderBg", it) }
+            SliderRow("Trasparenza dello sfondo", "${100 - s.folderOpacity}%", 100f - s.folderOpacity, 0f..80f, 7) {
+                val v = 100 - (it / 10f).roundToInt() * 10
+                if (v != s.folderOpacity) vm.setSetting("folderOpacity", v)
+            }
+        }
+    }
     Group("Cartella aperta") {
         ChoiceRow(
             "Posizione",
@@ -1339,11 +1473,30 @@ private fun PageFolders(vm: LauncherViewModel) {
             val v = it.roundToInt()
             if (v != s.folderCols) vm.setSetting("folderCols", v)
         }
+        SliderRow("Sfocatura dello sfondo", if (s.folderBlur == 0) "Nessuna" else "${s.folderBlur} dp", s.folderBlur.toFloat(), 0f..40f, 0) {
+            val v = (it / 2f).roundToInt() * 2
+            if (v != s.folderBlur) vm.setSetting("folderBlur", v)
+        }
+        NoteText(
+            "La cartella aperta ha lo stesso materiale di \u201cMenu, pulsanti e cartelle aperte\u201d."
+        )
         ListItem(
             headlineContent = { Text("Ordina A-Z") },
             supportingContent = { Text("Tieni premuta una cartella nella Home e scegli \"Ordina A-Z\". Trascina le icone per riordinarle a mano.") },
             colors = prefColors()
         )
+    }
+    Group("Cartelle intelligenti") {
+        val all = s.homeMode == "all"
+        if (!all) NoteText("Servono con «Tutte le app in Home»: ora le app stanno nel cassetto (Schermata Home → Modalità Home).")
+        Dependent(all) {
+            SwitchRow(
+                "Cartelle intelligenti",
+                "Raggruppa le app in cartelle. Le app che non rientrano in nessun gruppo restano in Home, senza cartelle generiche",
+                s.autoFolders
+            ) { vm.setSetting("autoFolders", it) }
+            Dependent(s.autoFolders) { ChoiceRow("Raggruppa per", smartModes, s.smartMode) { vm.setSetting("smartMode", it) } }
+        }
     }
 }
 
@@ -1411,6 +1564,7 @@ private fun PageWidgets(vm: LauncherViewModel, host: Host) {
     val s = vm.settings
     var cityDlg by remember { mutableStateOf(false) }
     if (cityDlg) CityPickerDialog(vm, host) { cityDlg = false }
+    Group("Orologio") { StyleLink(vm, "Stile del widget orologio", "clock") }
     Group("Meteo") {
         ListItem(
             headlineContent = { Text("Città del meteo") },
@@ -1429,7 +1583,6 @@ private fun PageWidgets(vm: LauncherViewModel, host: Host) {
             s.widgetAlign
         ) { vm.setSetting("widgetAlign", it) }
     }
-    Group("Orologio") { StyleLink(vm, "Stile del widget orologio", "clock") }
     Group("Ricerca") {
         Text(
             "La barra di ricerca è un widget: pizzica la Home → Widget → Barra di ricerca. Puoi spostarla e ridimensionarla come gli altri.",
@@ -1447,9 +1600,17 @@ private fun PageWidgets(vm: LauncherViewModel, host: Host) {
     }
 }
 
+/** Azioni che Android concede solo a un servizio di accessibilità. */
+private val NEEDS_ACCESSIBILITY = setOf("lock", "recents")
+
 @Composable
 private fun PageGestures(vm: LauncherViewModel, host: Host) {
     val s = vm.settings
+    // salva l'azione del gesto e, se le serve l'accessibilità, porta subito ad attivarla
+    fun pick(key: String, action: String) {
+        vm.setSetting(key, action)
+        if (action in NEEDS_ACCESSIBILITY && !vm.accessibilityEnabled) host.openAccessibilitySettings()
+    }
     Group("Gesti") {
         SwitchRow(
             "Scuoti per riordinare",
@@ -1470,27 +1631,24 @@ private fun PageGestures(vm: LauncherViewModel, host: Host) {
             listOf("notifications" to "Apri le notifiche", "search" to "Cerca app") +
                 MLA_ACTIONS.filter { it.first != "notif" && it.first != "search" },
             s.swipeDown
-        ) { vm.setSetting("swipeDown", it) }
+        ) { pick("swipeDown", it) }
         ChoiceRow(
             "Scorri su nella Home",
             (if (s.homeMode == "drawer") listOf("open" to "Apri il cassetto app", "search" to "Cerca app (con la tastiera)", "none" to "Niente")
             else listOf("open" to "Apri la ricerca", "search" to "Apri la ricerca con la tastiera", "none" to "Niente")) +
                 MLA_ACTIONS.filter { it.first != "drawer" && it.first != "search" },
             s.swipeUp
-        ) { vm.setSetting("swipeUp", it) }
+        ) { pick("swipeUp", it) }
         ChoiceRow(
             "Doppio tocco sulla Home",
             GESTURE_ACTIONS,
             s.doubleTapAction
-        ) {
-            vm.setSetting("doubleTapAction", it)
-            if ((it == "lock" || it == "recents") && !vm.accessibilityEnabled) host.openAccessibilitySettings()
-        }
-        if ((s.doubleTapAction == "lock" || s.doubleTapAction == "recents") && !vm.accessibilityEnabled) {
+        ) { pick("doubleTapAction", it) }
+        if (!vm.accessibilityEnabled && listOf(s.swipeDown, s.swipeUp, s.doubleTapAction).any { it in NEEDS_ACCESSIBILITY }) {
             ListItem(
                 headlineContent = { Text("Serve il servizio di accessibilità") },
                 trailingContent = { Chevron() },
-                supportingContent = { Text("Tocca per attivare MLauncher") },
+                supportingContent = { Text("«Blocca schermo» e «App recenti» funzionano solo così: tocca per attivare MLauncher") },
                 colors = prefColors(),
                 modifier = Modifier.clickable { host.openAccessibilitySettings() }
             )
@@ -1683,10 +1841,24 @@ private fun PageTheme(vm: LauncherViewModel) {
     Group("Modalità") {
         LightDarkRow(vm)
     }
-    Group("Interruttori e dettagli") {
+    Group("Carattere e interruttori") {
+        FontLink(vm)
         SwitchStyleRow(vm)
         StyleLink(vm, "Personalizza tema", "material")
     }
+}
+
+/** Il carattere di tutta l'interfaccia: apre la pagina Caratteri. */
+@Composable
+private fun FontLink(vm: LauncherViewModel) {
+    val s = vm.settings
+    ListItem(
+        headlineContent = { Text("Carattere dell'interfaccia") },
+        supportingContent = { Text(AppFonts.label(s.fontKey, s.fontCustomName)) },
+        trailingContent = { Chevron() },
+        colors = prefColors(),
+        modifier = Modifier.hl("Carattere dell'interfaccia").clickable { vm.settingsPage = "fonts" }
+    )
 }
 
 /** Collegamento a una pagina d'impostazioni da Personale: il tasto indietro riporta a Personale. */
@@ -1921,6 +2093,7 @@ private fun PageMinus(vm: LauncherViewModel, host: Host) {
 @Composable
 private fun PageBackup(vm: LauncherViewModel, host: Host) {
     Group("Backup") {
+        var confirmFull by remember { mutableStateOf(false) }
         ListItem(
             headlineContent = { Text("Esporta layout e impostazioni") },
             supportingContent = { Text("Tutto: Home, cartelle, widget e impostazioni") },
@@ -1930,9 +2103,21 @@ private fun PageBackup(vm: LauncherViewModel, host: Host) {
         ListItem(
             headlineContent = { Text("Ripristina da file") },
             supportingContent = { Text("Rimette Home e impostazioni da un backup completo") },
+            trailingContent = { Chevron() },
             colors = prefColors(),
-            modifier = Modifier.clickable { host.importBackup() }
+            modifier = Modifier.hl("Ripristina da file").clickable { confirmFull = true }
         )
+        if (confirmFull) {
+            AlertDialog(
+                onDismissRequest = { confirmFull = false },
+                title = { Text("Ripristinare tutto da un file?") },
+                text = { Text("Home, cartelle, widget, app nascoste e tutte le impostazioni verranno sostituiti con quelli del file. Se vuoi poter tornare indietro, prima usa «Esporta layout e impostazioni».") },
+                confirmButton = {
+                    TextButton(onClick = { confirmFull = false; host.importBackup() }) { Text("Scegli il file") }
+                },
+                dismissButton = { TextButton(onClick = { confirmFull = false }) { Text("Annulla") } }
+            )
+        }
     }
     Group("Solo la disposizione") {
         ListItem(
@@ -2056,6 +2241,13 @@ private fun PageBackup(vm: LauncherViewModel, host: Host) {
                 dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Annulla") } }
             )
         }
+        ListItem(
+            headlineContent = { Text("Registro log") },
+            supportingContent = { Text(if (vm.lastCrash != null) "C'è un errore registrato" else "Eventi ed errori del Launcher") },
+            trailingContent = { Chevron() },
+            colors = prefColors(),
+            modifier = Modifier.hl("Registro log").clickable { vm.settingsPage = "log" }
+        )
         ListItem(
             headlineContent = { Text("Riavvia Launcher") },
             supportingContent = { Text("Riavvio completo dell'app, senza perdere nulla") },
@@ -2462,10 +2654,17 @@ private fun MaterialLivePreview(vm: LauncherViewModel, focus: String?) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 repeat(2) { Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = 0.9f))) }
                 val fm = s.matOf("folder")
+                // stessi colori di FolderIcon: la trasparenza scelta si vede subito
+                val folderBase = when (s.folderBg) {
+                    "primary" -> cs.primaryContainer
+                    "dark" -> Color.Black.copy(alpha = 0.45f)
+                    "glass" -> Color.White.copy(alpha = 0.28f)
+                    else -> cs.surfaceContainerHighest.copy(alpha = 0.6f)
+                }.let { it.copy(alpha = it.alpha * s.folderOpacity / 100f) }
                 Box(
                     Modifier.size(38.dp).alpha(a("folder"))
                         .then(
-                            if (fm.plain) Modifier.clip(folderShapeOf(s.folderShape)).background(cs.surfaceContainerHighest.copy(alpha = 0.6f))
+                            if (fm.plain) Modifier.clip(folderShapeOf(s.folderShape)).background(folderBase)
                             else Modifier.matLook(fm, 11.dp, folderShapeOf(s.folderShape), minOpacity = 50)
                         )
                         .padding(7.dp)
@@ -2512,17 +2711,17 @@ private fun MaterialLivePreview(vm: LauncherViewModel, focus: String?) {
             val bar = s.dockForm == "bar"
             val tiles = s.dockForm == "tiles"
             Row(
-                Modifier.fillMaxWidth().height(54.dp).alpha(a("dock"))
+                Modifier.fillMaxWidth().height(54.dp).alpha(if (s.hideDock) 0.15f else a("dock"))
                     .padding(horizontal = if (bar) 0.dp else 4.dp)
                     .then(if (tiles) Modifier else Modifier.matLook(dm, (dm.corner * 0.7f).dp, if (bar) RoundedCornerShape(topStart = (dm.corner * 0.7f).dp, topEnd = (dm.corner * 0.7f).dp) else null)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                repeat(4) {
+                repeat(s.dockSlots) {
                     Box(
                         Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp, vertical = 3.dp)
                             .then(if (tiles) Modifier.matLook(dm, 12.dp) else Modifier),
                         contentAlignment = Alignment.Center
-                    ) { Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.92f))) }
+                    ) { Box(Modifier.size(34.dp * s.dockSize).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.92f))) }
                 }
             }
         }
@@ -2548,8 +2747,8 @@ private fun MatEditor(vm: LauncherViewModel, el: String, standard: String?, show
             Dependent(st != "standard" && st != "none") {
                 SwitchRow("Effetto glass", "Riflesso e bordo luminoso come il vetro", s.elGlass(el)) { vm.setSetting("el_${el}_glass", it) }
                 val op = s.elOpacity(el)
-                SliderRow("Trasparenza", "${100 - op}%", op.toFloat(), 0f..100f, 19) {
-                    val v = (it / 5f).roundToInt() * 5
+                SliderRow("Trasparenza", "${100 - op}%", 100f - op, 0f..100f, 19) {
+                    val v = 100 - (it / 5f).roundToInt() * 5
                     if (v != op) vm.setSetting("el_${el}_opacity", v)
                 }
                 if (showCorner) {
@@ -2580,64 +2779,8 @@ private fun PageMaterial(vm: LauncherViewModel) {
                 leadingContent = { MaterialPreview(m.style) },
                 trailingContent = { Chevron() },
                 colors = prefColors(),
-                modifier = Modifier.clickable { vm.settingsPage = "mat_$k" }
+                modifier = Modifier.clickable { vm.openMaterial(k) }
             )
-        }
-    }
-}
-
-@Composable
-private fun PageMatDock(vm: LauncherViewModel) {
-    val s = vm.settings
-    MaterialLivePreview(vm, "dock")
-    MatEditor(vm, "dock", null)
-    Group("Forma") {
-        ChoiceRow(
-            "Forma della dock",
-            listOf("float" to "Fluttuante (staccata dai bordi)", "bar" to "Barra a tutta larghezza", "tiles" to "Tessere singole (una per icona)"),
-            s.dockForm
-        ) { vm.setSetting("dockForm", it) }
-    }
-}
-
-@Composable
-private fun PageMatFolder(vm: LauncherViewModel) {
-    val s = vm.settings
-    MaterialLivePreview(vm, "folder")
-    MatEditor(vm, "folder", "Aspetto originale (sfondo qui sotto)")
-    Group("Icona della cartella") {
-        ChoiceRow(
-            "Forma della cartella",
-            FOLDER_SHAPES,
-            s.folderShape,
-            preview = { FolderShapePreview(it) }
-        ) { vm.setSetting("folderShape", it) }
-        ChoiceRow(
-            "Anteprima della cartella",
-            listOf("grid" to "Griglia 3×3", "grid2" to "Griglia 2×2 (icone grandi)", "stack" to "Ventaglio"),
-            s.folderPreview,
-            preview = { FolderPreview(it, s.folderBg, s.folderShape) }
-        ) { vm.setSetting("folderPreview", it) }
-        Dependent(s.matOf("folder").plain) {
-            ChoiceRow(
-                "Sfondo della cartella",
-                listOf("tonal" to "Tonale", "primary" to "Colore principale", "dark" to "Scuro trasparente", "glass" to "Vetro chiaro"),
-                s.folderBg,
-                preview = { FolderPreview(s.folderPreview, it, s.folderShape) }
-            ) { vm.setSetting("folderBg", it) }
-            SliderRow("Trasparenza dello sfondo", "${s.folderOpacity}%", s.folderOpacity.toFloat(), 20f..100f, 7) {
-                val v = (it / 10f).roundToInt() * 10
-                if (v != s.folderOpacity) vm.setSetting("folderOpacity", v)
-            }
-        }
-    }
-    Group("Cartella aperta") {
-        NoteText(
-            "La cartella aperta ha lo stesso materiale di \u201cMenu, pulsanti e cartelle aperte\u201d."
-        )
-        SliderRow("Sfocatura dello sfondo", if (s.folderBlur == 0) "Nessuna" else "${s.folderBlur} dp", s.folderBlur.toFloat(), 0f..40f, 0) {
-            val v = (it / 2f).roundToInt() * 2
-            if (v != s.folderBlur) vm.setSetting("folderBlur", v)
         }
     }
 }
@@ -2711,26 +2854,6 @@ private fun PageMatMenus(vm: LauncherViewModel) {
     }
 }
 
-@Composable
-private fun PageMatDrawer(vm: LauncherViewModel) {
-    val s = vm.settings
-    MatEditor(vm, "drawer", "Colore pieno (scegli qui sotto)", showCorner = false)
-    Group("Colore pieno") {
-        Dependent(s.matOf("drawer").plain) {
-            ChoiceRow(
-                "Colore di sfondo",
-                DRAWER_BGS,
-                s.drBg
-            ) { vm.setSetting("drBg", it) }
-            SliderRow("Opacità dello sfondo", "${s.drOpacity}%", s.drOpacity.toFloat(), 0f..100f, 19) {
-                val v = (it / 5f).roundToInt() * 5
-                if (v != s.drOpacity) vm.setSetting("drOpacity", v)
-            }
-            if (s.drBg == "custom") DrawerColorRows(vm)
-        }
-    }
-}
-
 /** Una riga della scelta del carattere: il nome e una frase d'esempio, scritti proprio con quel carattere. */
 @Composable
 private fun FontRow(vm: LauncherViewModel, key: String, label: String, extra: (@Composable () -> Unit)? = null) {
@@ -2799,8 +2922,8 @@ private fun NoteText(text: String) {
 @Composable
 private fun OpacityRow(title: String, vm: LauncherViewModel) {
     val s = vm.settings
-    SliderRow(title, "${100 - s.matOpacity}%", s.matOpacity.toFloat(), 0f..100f, 19) {
-        val v = (it / 5f).roundToInt() * 5
+    SliderRow(title, "${100 - s.matOpacity}%", 100f - s.matOpacity, 0f..100f, 19) {
+        val v = 100 - (it / 5f).roundToInt() * 5
         if (v != s.matOpacity) vm.setSetting("matOpacity", v)
     }
 }
@@ -2871,15 +2994,6 @@ private fun PageIconStyle(vm: LauncherViewModel) {
             }
             SwitchRow("Nomi su due righe", "I nomi lunghi vanno a capo invece di essere tagliati", s.labelTwoLines) { vm.setSetting("labelTwoLines", it) }
         }
-    }
-    Group("Carattere") {
-        ListItem(
-            headlineContent = { Text("Carattere dell'interfaccia") },
-            supportingContent = { Text(AppFonts.label(s.fontKey, s.fontCustomName)) },
-            trailingContent = { Chevron() },
-            colors = prefColors(),
-            modifier = Modifier.hl("Carattere dell'interfaccia").clickable { vm.settingsPage = "fonts" }
-        )
     }
     Group("Grandezza") {
         StyleLink(vm, "Dimensione delle icone e griglia", "home")
