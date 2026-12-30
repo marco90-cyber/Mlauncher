@@ -106,7 +106,7 @@ private val smartModes = listOf(
 private val themeNames = mapOf("auto" to "Automatico", "light" to "Chiaro", "dark" to "Scuro")
 
 private fun pageTitle(key: String?) = when (key) {
-    "home" -> "Schermata Home"
+    "home" -> "Griglia e pagine"
     "dock" -> "Dock"
     "icons" -> "Notifiche"
     "apps" -> "App nascoste e bloccate"
@@ -449,18 +449,6 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
             }
         }
     }
-    val homeRow: @Composable () -> Unit = {
-        ListItem(
-            headlineContent = { Text("Imposta come Home") },
-            trailingContent = { Chevron() },
-            supportingContent = {
-                Text(if (vm.isDefaultHome) "MLauncher è la Home predefinita" else "Tocca per scegliere MLauncher come Home")
-            },
-            colors = if (moto) androidx.compose.material3.ListItemDefaults.colors(containerColor = card) else prefColors(),
-            modifier = Modifier.clickable { host.requestHomeRole() }
-        )
-    }
-    if (moto) MotoGroup(homeRow) else Group(null, homeRow)
     // Un solo elenco, diviso per argomento: prima c'erano due schede (Impostazioni e Stile) e chi non conosceva
     // MLauncher non trovava metà delle voci. Ogni voce dice cosa c'è dentro, con le parole che uno cercherebbe.
     val themeTitle = LauncherThemes.of(s.launcherTheme)?.title ?: vm.myThemeName
@@ -469,25 +457,27 @@ private fun Dashboard(vm: LauncherViewModel, host: Host) {
             Cat("theme", "Tema", "$themeTitle · ${(themeNames[s.theme] ?: "").lowercase()} · colori, chiaro o scuro, carattere, interruttori", CatIcons.theme),
             Cat("material", "Personalizza tema", "Aspetto di dock, cartelle, widget, indicatore, menu e cassetto", CatIcons.sliders),
             Cat("wallpaper", "Sfondo", "Foto, sfondi inclusi, Crea il tuo sfondo, effetti", CatIcons.wallpaper),
-            Cat("iconstyle", "Icone e nomi delle app", "Forma: ${shapeNames[s.iconShape] ?: ""} · pacchetto icone, nomi" + (if (s.themedIcons) " · Material You" else ""), CatIcons.iconStyle),
-            Cat("anim", "Animazioni", "Ritorno alla Home, cambio pagina, velocità", CatIcons.motion)
+            Cat("iconstyle", "Icone e nomi delle app", "Forma: ${shapeNames[s.iconShape] ?: ""} · pacchetto icone, nomi" + (if (s.themedIcons) " · Material You" else ""), CatIcons.iconStyle)
         ),
-        "Home e app" to listOf(
-            Cat("home", "Schermata Home", "Griglia ${s.cols}×${s.rows}, grandezza icone, pagine, " + (if (s.homeMode == "drawer") "app nel cassetto" else "tutte le app in Home") + ", rotazione", Icons.Default.Home),
+        "Schermata Home" to listOf(
+            Cat("home", "Griglia e pagine", "Griglia ${s.cols}×${s.rows}, grandezza icone, pagine, " + (if (s.homeMode == "drawer") "app nel cassetto" else "tutte le app in Home") + ", rotazione", Icons.Default.Home),
             Cat("dock", "Dock", if (s.hideDock) "Nascosta" else "${s.dockSlots} icone · grandezza ${(s.dockSize * 100).toInt()}% · forma e materiale", CatIcons.dock),
             Cat("folders", "Cartelle", "Forma, sfondo, cartella aperta, cartelle intelligenti", CatIcons.folder),
+            Cat("widgets", "Widget, orologio e meteo", "Orologio: " + (CLOCK_STYLES.firstOrNull { it.first == s.clockStyle }?.second ?: "") + " · città del meteo, stack di widget", CatIcons.widgets),
+            Cat("minus", "Pagina dei feed", if (s.minusOn) "Saluto con il tuo nome, ricerca e widget a sinistra della prima pagina" else "Spenta", CatIcons.feed)
+        ),
+        "App" to listOf(
             *(if (s.homeMode == "drawer") arrayOf(
                 Cat("drawer", "Cassetto app", "${if (s.drLayout == "list") "Elenco" else "Griglia"} · ${s.drCols} colonne · ordine, ricerca, sfondo", CatIcons.drawer)
             ) else arrayOf(
                 Cat("search", "Ricerca", (if (s.searchLook == "minus") "Come la pagina dei feed" else "Classica") + " · app cercate e più usate", Icons.Default.Search)
             )),
-            Cat("minus", "Pagina dei feed", if (s.minusOn) "Saluto con il tuo nome, ricerca e widget a sinistra della prima pagina" else "Spenta", CatIcons.feed),
-            Cat("widgets", "Widget, orologio e meteo", "Orologio: " + (CLOCK_STYLES.firstOrNull { it.first == s.clockStyle }?.second ?: "") + " · città del meteo, stack di widget", CatIcons.widgets)
-        ),
-        "Comportamento" to listOf(
-            Cat("gestures", "Gesti e vibrazione", "Scorri su e giù, doppio tocco, tasto Home · " + (if (s.haptics) "vibrazione attiva" else "vibrazione spenta"), CatIcons.gestures),
             Cat("icons", "Notifiche", "Badge sulle icone, puntino sulle app nuove", Icons.Default.Notifications),
             Cat("apps", "App nascoste e bloccate", "${vm.hidden.size} nascoste · ${vm.locked.size} bloccate", CatIcons.lock)
+        ),
+        "Gesti e movimento" to listOf(
+            Cat("gestures", "Gesti e vibrazione", "Scorri su e giù, doppio tocco, tasto Home · " + (if (s.haptics) "vibrazione attiva" else "vibrazione spenta"), CatIcons.gestures),
+            Cat("anim", "Animazioni", "Ritorno alla Home, cambio pagina, velocità", CatIcons.motion)
         ),
         "Sistema" to listOf(
             Cat("backup", "Backup e manutenzione", (if (s.autoBackup) "Backup automatico attivo" else "Backup automatico spento") + " · " + (if (vm.lastCrash != null) "c'è un errore nel registro" else "esporta, ripristina, registro"), CatIcons.backup),
@@ -1488,7 +1478,7 @@ private fun PageFolders(vm: LauncherViewModel) {
     }
     Group("Cartelle intelligenti") {
         val all = s.homeMode == "all"
-        if (!all) NoteText("Servono con «Tutte le app in Home»: ora le app stanno nel cassetto (Schermata Home → Modalità Home).")
+        if (!all) NoteText("Servono con «Tutte le app in Home»: ora le app stanno nel cassetto (Griglia e pagine → Modalità Home).")
         Dependent(all) {
             SwitchRow(
                 "Cartelle intelligenti",
@@ -2197,6 +2187,13 @@ private fun PageBackup(vm: LauncherViewModel, host: Host) {
         }
     }
     Group("Manutenzione") {
+        ListItem(
+            headlineContent = { Text("App Home predefinita") },
+            supportingContent = { Text(if (vm.isDefaultHome) "MLauncher è la Home predefinita" else "Tocca per scegliere MLauncher come Home") },
+            trailingContent = { Chevron() },
+            colors = prefColors(),
+            modifier = Modifier.hl("App Home predefinita").clickable { host.requestHomeRole() }
+        )
         var confirmReset by remember { mutableStateOf(false) }
         ListItem(
             headlineContent = { Text("Ripristina Home") },

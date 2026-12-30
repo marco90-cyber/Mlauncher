@@ -165,5 +165,6 @@ val SETTINGS_INDEX = listOf(
     SettingEntry("Raggruppa per", "folders", "Cartelle intelligenti", ""),
     SettingEntry("Puntino sulle app nuove", "icons", "App appena installate", "Nel cassetto: segna le app appena installate finché non le apri"),
     SettingEntry("Carattere dell'interfaccia", "theme", "Carattere e interruttori", "Il tipo di scrittura di tutto MLauncher"),
-    SettingEntry("Registro log", "backup", "Manutenzione", "Eventi ed errori del Launcher")
+    SettingEntry("Registro log", "backup", "Manutenzione", "Eventi ed errori del Launcher"),
+    SettingEntry("App Home predefinita", "backup", "Manutenzione", "Imposta come Home, launcher predefinito")
 )
