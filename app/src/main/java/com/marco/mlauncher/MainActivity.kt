@@ -165,6 +165,8 @@ class MainActivity : ComponentActivity(), Host {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
                 vm.setSetting("backupDir", uri.toString())
+                // dal benvenuto il backup automatico si accende solo se una cartella è stata scelta davvero
+                if (vm.showWelcome) vm.setSetting("autoBackup", true)
                 vm.runAutoBackup(force = true)
             } catch (e: Exception) {
                 AppLog.e("Cartella del backup non utilizzabile", e)

@@ -490,6 +490,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** schermate di benvenuto visibili */
     var showWelcome by mutableStateOf(false)
 
+    /** il benvenuto è già stato completato: lo si sta rivedendo dalle impostazioni */
+    val welcomeSeen: Boolean get() = sp.getBoolean("welcomeDone", false)
+
     fun finishWelcome() {
         showWelcome = false
         settings.previewLand = null

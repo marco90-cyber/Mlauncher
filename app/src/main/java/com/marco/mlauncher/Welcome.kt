@@ -31,15 +31,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -79,23 +77,21 @@ import kotlinx.coroutines.delay
  * infine "Tutto pronto" con Home predefinita e permessi facoltativi.
  */
 
-private enum class Step { HELLO, WALLPAPER, THEME, COLORS, MODE, FOLDERS, ICONS, DOCK, MINUS, ANIM, DONE }
+private enum class Step { HELLO, WALLPAPER, THEME, COLORS, MODE, ICONS, DOCK, MINUS, ANIM, DONE }
 
 @Composable
 fun WelcomeScreen(vm: LauncherViewModel, host: Host) {
     val cs = MaterialTheme.colorScheme
-    var step by remember { mutableStateOf(Step.HELLO) }
+    // si ricorda anche se Android ricrea la schermata (rotazione, ritorno dalle impostazioni dei permessi)
+    var step by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Step.HELLO) }
     var forward by remember { mutableStateOf(true) }
     // Domande che il tema scelto rende inutili o in conflitto:
-    //  - cartelle intelligenti: solo con «tutte le app in Home»;
     //  - con Sensation le app stanno sempre nel cassetto e al posto della dock c'è la barra a tre tasti
     //    (senza indicatore di pagina), quindi niente domande su dove mettere le app e sulla dock.
     val sense = vm.settings.launcherTheme == "sensation"
-    val homeMode = vm.settings.homeMode
-    val steps = remember(homeMode, sense) {
+    val steps = remember(sense) {
         Step.entries.filter {
             when (it) {
-                Step.FOLDERS -> homeMode == "all" && !sense
                 Step.MODE, Step.DOCK -> !sense
                 else -> true
             }
@@ -108,7 +104,18 @@ fun WelcomeScreen(vm: LauncherViewModel, host: Host) {
     // il passo dopo/prima nell'ordine, anche se quello attuale è appena sparito dall'elenco (tema cambiato)
     fun next() = steps.firstOrNull { it.ordinal > step.ordinal }?.let { go(it) } ?: vm.finishWelcome()
     fun back() = steps.lastOrNull { it.ordinal < step.ordinal }?.let { go(it) }
-    BackHandler { if (step == Step.HELLO) vm.finishWelcome() else back() }
+    // alla prima installazione «indietro» sul saluto non fa nulla: un gesto per sbaglio non deve saltare tutte le domande
+    val again = remember { vm.welcomeSeen }
+    BackHandler { if (step != Step.HELLO) back() else if (again) vm.finishWelcome() }
+    // rivedendo il benvenuto c'è già una Home: il ripristino la sostituirebbe, quindi prima si chiede
+    var askRestore by remember { mutableStateOf(false) }
+    if (askRestore) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askRestore = false },
+        title = { Text("Ripristinare tutto da un file?") },
+        text = { Text("Home, cartelle, widget e tutte le impostazioni di adesso verranno sostituiti con quelli del file.") },
+        confirmButton = { TextButton(onClick = { askRestore = false; host.importBackup() }) { Text("Scegli il file") } },
+        dismissButton = { TextButton(onClick = { askRestore = false }) { Text("Annulla") } }
+    )
     // durante il benvenuto si impostano i valori del verticale
     LaunchedEffect(Unit) { vm.settings.previewLand = false }
 
@@ -145,12 +152,11 @@ fun WelcomeScreen(vm: LauncherViewModel, host: Host) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     when (st) {
-                        Step.HELLO -> Hello(onStart = { next() }, onBackup = { host.importBackup() })
+                        Step.HELLO -> Hello(onStart = { next() }, onBackup = { if (again) askRestore = true else host.importBackup() })
                         Step.WALLPAPER -> PickWallpaper(vm, host)
                         Step.THEME -> PickTheme(vm)
                         Step.COLORS -> PickColors(vm)
                         Step.MODE -> PickMode(vm)
-                        Step.FOLDERS -> PickFolders(vm)
                         Step.ICONS -> PickIcons(vm)
                         Step.DOCK -> PickDock(vm)
                         Step.MINUS -> PickMinus(vm, host)
@@ -160,12 +166,13 @@ fun WelcomeScreen(vm: LauncherViewModel, host: Host) {
                 }
             }
             // avanzamento e pulsante principale
-            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                val idx = steps.indexOfFirst { it.ordinal >= step.ordinal }.let { if (it < 0) steps.size - 1 else it }
-                val frac by animateFloatAsState((idx + 1f) / steps.size, spring(stiffness = 260f), label = "progress")
+            if (step != Step.HELLO) Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                val asked = steps.filter { it != Step.HELLO }
+                val idx = asked.indexOfFirst { it.ordinal >= step.ordinal }.let { if (it < 0) asked.size - 1 else it }
+                val frac by animateFloatAsState((idx + 1f) / asked.size, spring(stiffness = 260f), label = "progress")
                 Column(Modifier.weight(1f).padding(end = 20.dp)) {
                     Text(
-                        "${idx + 1} di ${steps.size}", style = MaterialTheme.typography.labelMedium,
+                        "${idx + 1} di ${asked.size}", style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp)
                     )
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(cs.surfaceContainerHighest)) {
@@ -173,7 +180,6 @@ fun WelcomeScreen(vm: LauncherViewModel, host: Host) {
                     }
                 }
                 when (step) {
-                    Step.HELLO -> {}
                     Step.DONE -> Button(onClick = { vm.finishWelcome() }, modifier = Modifier.height(48.dp)) { Text("Vai alla Home", fontSize = 16.sp) }
                     else -> Button(onClick = { next() }, modifier = Modifier.height(48.dp)) { Text("Avanti", fontSize = 16.sp) }
                 }
@@ -221,10 +227,15 @@ private fun Logo(size: Dp = 120.dp) {
                 alpha = enter.value.coerceIn(0f, 1f)
             }
             .size(size).clip(RoundedCornerShape(size * 0.3f))
-            .background(Brush.linearGradient(listOf(cs.primary, cs.tertiary))),
+            // come ic_launcher_background
+            .background(Brush.linearGradient(listOf(Color(0xFF4C8DFF), Color(0xFF1546D8)))),
         contentAlignment = Alignment.Center
     ) {
-        Text("M", color = cs.onPrimary, fontSize = (size.value * 0.55f).sp, fontWeight = FontWeight.Bold)
+        // la stessa icona dell'app: del disegno 108×108 si vedono i 72 centrali
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground), contentDescription = null,
+            modifier = Modifier.requiredSize(size * 1.5f)
+        )
     }
 }
 
@@ -245,10 +256,10 @@ private fun Hello(onStart: () -> Unit, onBackup: () -> Unit) {
 private class Highlight(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val text: String)
 
 private val HIGHLIGHTS = listOf(
-    Highlight(Icons.Default.Star, "Temi su misura", "Liquid Glass, Fluent, Sensation e altri, con l'anteprima del tuo sfondo"),
-    Highlight(Icons.Default.Home, "Pagina dei feed e widget", "Widget Material You, pile scorrevoli e l'Azione MLauncher"),
-    Highlight(Icons.Default.Settings, "Gesti e animazioni", "Onda tra le pagine, zoom di apertura, back predittivo e pressione lunga regolabile"),
-    Highlight(Icons.Default.Lock, "Blocco app con impronta", "Proteggi le app che vuoi, senza permessi in più"),
+    Highlight(CatIcons.theme, "Temi su misura", "Liquid Glass, Fluent, Sensation e altri, con l'anteprima del tuo sfondo"),
+    Highlight(CatIcons.wallpaper, "Sfondi creati da te", "Sagome, disegni, motivi e tinte unite, nei colori che vuoi"),
+    Highlight(CatIcons.gestures, "Gesti e animazioni", "Tu scegli cosa fa ogni gesto; icone e pagine seguono il dito"),
+    Highlight(CatIcons.lock, "App bloccate con l'impronta", "Proteggi le app che vuoi, senza permessi in più"),
 )
 
 /** Le novità in evidenza: quattro righe che entrano una dopo l'altra. */
@@ -320,7 +331,7 @@ private fun PickCard(selected: Boolean, label: String, modifier: Modifier, onCli
                 .clip(RoundedCornerShape(26.dp))
                 .background(if (selected) cs.primary.copy(alpha = 0.08f) else cs.surfaceContainerLow)
                 .border(bw, if (selected) cs.primary else cs.outlineVariant, RoundedCornerShape(26.dp))
-                .clickable(onClick = onClick)
+                .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
                 .padding(6.dp)
         ) {
             content()
@@ -342,7 +353,7 @@ private fun PickCard(selected: Boolean, label: String, modifier: Modifier, onCli
 @Composable
 private fun PickTheme(vm: LauncherViewModel) {
     val s = vm.settings
-    Headline("Scegline uno", "Chiaro o scuro?")
+    Headline("Chiaro o scuro?", "Più sotto scegli il tema, che cambia l'aspetto di tutto.")
     AB(
         s.theme == "light", s.theme == "dark", "Chiaro", "Scuro",
         { vm.setSetting("theme", "light") }, { vm.setSetting("theme", "dark") },
@@ -406,36 +417,25 @@ private fun PickColors(vm: LauncherViewModel) {
     }
 }
 
+/** Dove stanno le app; con «tutte in Home» si sceglie qui anche se raggrupparle in cartelle. */
 @Composable
 private fun PickMode(vm: LauncherViewModel) {
     val s = vm.settings
     val dark = isDarkPreview(s.theme)
-    Headline("Scegline un altro", "Dove vuoi le tue app?")
+    Headline("Dove vuoi le app?", "In un cassetto che si apre scorrendo in su, oppure tutte sulla Home.")
     AB(
-        s.homeMode == "drawer", s.homeMode == "all", "Home e cassetto\n(scorri in su)", "Tutte le app\nin Home",
+        s.homeMode == "drawer", s.homeMode == "all", "Home e cassetto", "Tutte in Home",
         { if (s.homeMode != "drawer") vm.setSetting("homeMode", "drawer") },
         { if (s.homeMode != "all" && s.launcherTheme != "sensation") vm.setSetting("homeMode", "all") },
         { MiniPhone(mini(vm, dark).copy(allApps = false, folders = false)) },
-        { MiniPhone(mini(vm, dark).copy(allApps = true, folders = false)) }
+        { MiniPhone(mini(vm, dark).copy(allApps = true, folders = s.autoFolders)) }
     )
-}
-
-@Composable
-private fun PickFolders(vm: LauncherViewModel) {
-    val s = vm.settings
-    val dark = isDarkPreview(s.theme)
-    Headline("Ancora uno", "Vuoi che le app si raggruppino da sole in cartelle?")
-    AB(
-        !s.autoFolders, s.autoFolders, "Icone sciolte", "Cartelle\nintelligenti",
-        { vm.setSetting("autoFolders", false) }, { vm.setSetting("autoFolders", true) },
-        { MiniPhone(mini(vm, dark).copy(folders = false)) },
-        { MiniPhone(mini(vm, dark).copy(folders = true)) }
-    )
+    if (s.homeMode != "all") return
+    Spacer(Modifier.height(16.dp))
+    ToggleRow("Cartelle intelligenti", "Le app si raggruppano da sole in cartelle", s.autoFolders) { vm.setSetting("autoFolders", it) }
     if (s.autoFolders) {
-        Spacer(Modifier.height(16.dp))
-        Text("Raggruppa per", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Label("Raggruppa per")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("genre_plus" to "Genere", "color" to "Colore", "letter" to "Lettera").forEach { (k, l) ->
                 FilterChip(selected = s.smartMode == k, onClick = { vm.setSetting("smartMode", k) }, label = { Text(l) })
             }
@@ -529,7 +529,7 @@ private fun PickDock(vm: LauncherViewModel) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf("float" to "Fluttuante", "bar" to "Barra", "tiles" to "Tessere").forEach { (k, l) ->
             PickCard(s.dockForm == k, l, Modifier.weight(1f), { vm.setSetting("dockForm", k) }) {
-                MiniPhone(mini(vm, dark).copy(dock = if (k == "tiles") "tiles" else s.matOf("dock").style))
+                MiniPhone(mini(vm, dark).copy(dockForm = k))
             }
         }
     }
@@ -570,13 +570,39 @@ private fun Done(vm: LauncherViewModel, host: Host) {
     Spacer(Modifier.height(24.dp))
     Logo(88.dp)
     Spacer(Modifier.height(20.dp))
-    Headline("Tutto pronto!", "Ecco il tuo MLauncher. Gli ultimi ritocchi qui sotto sono facoltativi.")
-    Summary(vm)
-    Spacer(Modifier.height(12.dp))
+    Headline("Tutto pronto!", "Ultimo passo: imposta MLauncher come Home. Il resto è facoltativo.")
+    Label("Da attivare")
+    SetupRow(
+        "Home predefinita", "Serve per usare MLauncher con il tasto Home e i gesti",
+        vm.isDefaultHome, "Imposta", main = true
+    ) { host.requestHomeRole() }
+    SetupRow(
+        "Backup automatico", "Ogni settimana in una cartella a scelta (cambi frequenza nelle impostazioni)",
+        vm.settings.autoBackup && vm.settings.backupDir.isNotEmpty(), "Attiva"
+    ) { host.pickBackupFolder() }
+    SetupRow(
+        "Badge delle notifiche", "Un puntino sulle app che hanno notifiche. Richiede l'accesso alle notifiche",
+        vm.listenerEnabled && vm.settings.badges != "off", "Attiva"
+    ) {
+        // il permesso da solo non basta: di serie i badge sono spenti
+        if (vm.settings.badges == "off") vm.setSetting("badges", "dot")
+        if (!vm.listenerEnabled) host.openListenerSettings()
+    }
+    SetupRow(
+        "Meteo", "Posizione approssimativa o una città a scelta",
+        vm.weatherReady, "Scegli"
+    ) { city = true }
+    Label("Comodità")
+    ToggleRow("Scuoti per riordinare", "In modifica, scuoti il telefono per compattare la pagina", vm.settings.shakeTidy) {
+        vm.setSetting("shakeTidy", it)
+    }
+    ToggleRow("Blocca la Home", "Icone e widget non si spostano per sbaglio (sblocchi dall'anteprima pagine)", vm.settings.lockHome) {
+        vm.setSetting("lockHome", it)
+    }
+    Label("Come si usa")
     // come si usa la Home
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Da sapere", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
             val st = vm.settings
             listOfNotNull(
                 when {
@@ -594,32 +620,9 @@ private fun Done(vm: LauncherViewModel, host: Host) {
             }
         }
     }
+    Label("Le tue scelte")
+    Summary(vm)
     Spacer(Modifier.height(12.dp))
-    SetupRow(
-        "Home predefinita", "Usa MLauncher con il tasto Home e i gesti",
-        vm.isDefaultHome, "Imposta"
-    ) { host.requestHomeRole() }
-    SetupRow(
-        "Meteo", "Posizione approssimativa o una città a scelta",
-        vm.weatherReady, "Scegli"
-    ) { city = true }
-    SetupRow(
-        "Puntini delle notifiche", "Quante notifiche ha ogni app, sulla sua icona",
-        vm.listenerEnabled, "Attiva"
-    ) { host.openListenerSettings() }
-    ToggleRow("Scuoti per riordinare", "In modifica, scuoti il telefono per compattare la pagina", vm.settings.shakeTidy) {
-        vm.setSetting("shakeTidy", it)
-    }
-    ToggleRow("Blocca la Home", "Icone e widget non si spostano per sbaglio (sblocchi dall'anteprima pagine)", vm.settings.lockHome) {
-        vm.setSetting("lockHome", it)
-    }
-    SetupRow(
-        "Backup automatico", "Ogni settimana in una cartella a scelta (cambi frequenza nelle impostazioni)",
-        vm.settings.autoBackup && vm.settings.backupDir.isNotEmpty(), "Attiva"
-    ) {
-        vm.setSetting("autoBackup", true)
-        host.pickBackupFolder()
-    }
 }
 
 @Composable
@@ -634,9 +637,16 @@ private fun PickWallpaper(vm: LauncherViewModel, host: Host) {
     run {
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { host.pickWallpaperImage() }, modifier = Modifier.weight(1f)) { Text("Galleria") }
-            OutlinedButton(onClick = { vm.importSystemWallpaper() }, modifier = Modifier.weight(1f)) { Text("Importa") }
-            OutlinedButton(onClick = { vm.editCurrentWallpaper() }, modifier = Modifier.weight(1f)) { Text("Effetti") }
+            listOf<Pair<String, () -> Unit>>(
+                "Galleria" to { host.pickWallpaperImage() },
+                "Da Android" to { vm.importSystemWallpaper() },
+                "Ritocca" to { vm.editCurrentWallpaper() }
+            ).forEach { (l, action) ->
+                OutlinedButton(
+                    onClick = action, modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+                ) { Text(l, maxLines = 1) }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(
@@ -765,7 +775,7 @@ private fun BoxScope.MiniMinus(vm: LauncherViewModel, on: Boolean) {
 }
 
 @Composable
-private fun SetupRow(title: String, why: String, done: Boolean, action: String, onClick: () -> Unit) {
+private fun SetupRow(title: String, why: String, done: Boolean, action: String, main: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).padding(16.dp),
@@ -777,6 +787,7 @@ private fun SetupRow(title: String, why: String, done: Boolean, action: String, 
         }
         Spacer(Modifier.width(12.dp))
         if (done) Icon(Icons.Default.Check, contentDescription = "Fatto", tint = cs.primary)
+        else if (main) Button(onClick = onClick) { Text(action) }
         else OutlinedButton(onClick = onClick) { Text(action) }
     }
 }
@@ -803,6 +814,7 @@ private data class Mini(
     val dark: Boolean,
     val allApps: Boolean,
     val dock: String,
+    val dockForm: String,
     val glass: Boolean,
     val folders: Boolean,
     val cols: Int,
@@ -819,6 +831,7 @@ private fun mini(s: LauncherSettings, dark: Boolean) = Mini(
     dark = dark,
     allApps = s.homeMode == "all",
     dock = s.matOf("dock").style,
+    dockForm = s.dockForm,
     glass = s.matOf("dock").glass,
     folders = s.autoFolders && s.homeMode == "all",
     cols = s.colsOf(false),
@@ -841,10 +854,10 @@ private fun BoxScope.MiniPhone(m: Mini) {
     val widgetBg = if (dark) Color(0xFF2A3346) else Color(0xFFF7F9FD)
     val widgetFg = if (dark) Color.White else Color(0xFF1B1F27)
     val iconSz = (if (m.cols >= 5) 10.dp else 13.dp) * m.scale
-    val iconShape = when (m.shape) {
+    val iconShape = expressiveShape(m.shape) ?: when (m.shape) {
         "circle" -> CircleShape
         "square" -> RoundedCornerShape(iconSz * 0.2f)
-        "ios" -> RoundedCornerShape(iconSz * 0.28f)
+        "ios" -> IosShape
         else -> RoundedCornerShape(iconSz * 0.32f)
     }
     if (m.wall != null) androidx.compose.foundation.Image(
@@ -853,8 +866,9 @@ private fun BoxScope.MiniPhone(m: Mini) {
         modifier = Modifier.matchParentSize().clip(RoundedCornerShape(20.dp))
     )
     Column(
-        Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)).then(if (m.wall == null) Modifier.background(wall) else Modifier).padding(8.dp)
+        Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)).then(if (m.wall == null) Modifier.background(wall) else Modifier).padding(top = 8.dp)
     ) {
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
         Text("10:08", fontSize = 7.sp, color = widgetFg.copy(alpha = 0.8f))
         Spacer(Modifier.height(5.dp))
         // barra di ricerca e widget
@@ -894,28 +908,42 @@ private fun BoxScope.MiniPhone(m: Mini) {
             else MiniIndicator(m.indicator, widgetFg)
         }
         Spacer(Modifier.height(5.dp))
-        // dock
-        val shape = RoundedCornerShape(12.dp)
+        }
+        // dock: barra da bordo a bordo, tessere (una per icona) o fluttuante
+        val bar = m.dockForm == "bar"
+        val tiles = m.dockForm == "tiles"
+        val shape = when {
+            bar -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+            tiles -> RoundedCornerShape(6.dp)
+            else -> RoundedCornerShape(12.dp)
+        }
         val dockMod = when (m.dock) {
             "pill" -> Modifier.clip(shape).background(if (dark) Color(0xFF2B3140) else Color(0xFFF3F5F9))
             "fluent" -> Modifier.clip(shape).background(fluentBase(dark).copy(alpha = 0.9f)).border(1.dp, fluentOutline(dark), shape)
             "sense" -> Modifier.senseLook(shape)
-            "none", "tiles" -> Modifier
+            "none" -> Modifier
             "liquid" -> Modifier.clip(shape).background(Color.White.copy(alpha = 0.14f))
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent, Color.White.copy(alpha = 0.15f))))
                 .border(1.5.dp, Brush.linearGradient(listOf(Color.White, Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.7f))), shape)
             else -> Modifier.clip(shape).background(Color.White.copy(alpha = 0.22f))
         }.let {
-            if (m.glass && m.dock != "none" && m.dock != "tiles" && m.dock != "liquid")
+            if (m.glass && m.dock != "none" && m.dock != "liquid")
                 it.background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)))
                     .border(1.dp, Color.White.copy(alpha = 0.75f), shape)
             else it
         }
         Row(
-            Modifier.fillMaxWidth().then(dockMod).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth()
+                .padding(start = if (bar) 0.dp else 8.dp, end = if (bar) 0.dp else 8.dp, bottom = if (bar) 0.dp else 8.dp)
+                .then(if (tiles) Modifier else dockMod)
+                .padding(top = if (tiles) 0.dp else 6.dp, bottom = if (tiles) 0.dp else if (bar) 10.dp else 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            repeat(4) { Box(Modifier.size(iconSz).clip(iconShape).background(iconColors[(it * 3 + 1) % iconColors.size])) }
+            repeat(4) {
+                Box(if (tiles) dockMod.padding(3.dp) else Modifier) {
+                    Box(Modifier.size(iconSz).clip(iconShape).background(iconColors[(it * 3 + 1) % iconColors.size]))
+                }
+            }
         }
     }
 }
