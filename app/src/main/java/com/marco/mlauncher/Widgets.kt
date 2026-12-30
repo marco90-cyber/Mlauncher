@@ -8,7 +8,11 @@ import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.BaseAdapter
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.compose.foundation.Canvas
@@ -93,6 +97,9 @@ class MWidgetHost(ctx: Context) : AppWidgetHost(ctx, 1024) {
 
     private val main = Handler(Looper.getMainLooper())
 
+    /** I widget già creati almeno una volta da quando MLauncher è acceso (solo thread principale). */
+    val created = HashSet<Int>()
+
     /** L'ultimo stato chiesto: l'accensione arriva dopo sul thread principale e deve valere ancora. */
     @Volatile
     private var wanted = false
@@ -144,6 +151,43 @@ class LongPressHostView(ctx: Context) : AppWidgetHostView(ctx) {
     private val runnable = Runnable {
         fired = true
         onLongPress?.invoke()
+    }
+
+    private var checksLeft = 0
+    private val refreshLists = object : Runnable {
+        override fun run() {
+            var waiting = false
+            fun visit(v: View) {
+                if (v is AdapterView<*>) {
+                    when (val a = v.adapter) {
+                        null -> waiting = true // l'elenco non è ancora arrivato dall'app
+                        is BaseAdapter -> a.notifyDataSetChanged()
+                    }
+                } else if (v is ViewGroup) for (i in 0 until v.childCount) visit(v.getChildAt(i))
+            }
+            try {
+                visit(this@LongPressHostView)
+            } catch (e: Exception) {
+                AppLog.quiet("aggiornamento degli elenchi di un widget", e)
+            }
+            if (waiting && --checksLeft > 0) handler.postDelayed(this, 400)
+        }
+    }
+
+    /**
+     * Un widget ricreato (la pagina dei feed si smonta ogni volta che si chiude) può riavere dall'app il
+     * contenuto vecchio dei suoi elenchi: Android tiene da parte l'ultimo letto e gli avvisi di modifica
+     * arrivati nel frattempo sono andati alla vista di prima. Appena l'elenco c'è, lo si fa rileggere.
+     */
+    fun rereadLists() {
+        checksLeft = 8
+        handler.removeCallbacks(refreshLists)
+        handler.postDelayed(refreshLists, 250)
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(refreshLists)
+        super.onDetachedFromWindow()
     }
 
     /**
@@ -692,6 +736,8 @@ fun ExtWidget(ref: WidgetRef, vm: LauncherViewModel, onLongPress: () -> Unit, mo
                     val v = vm.widgetHost.createView(c, ref.widgetId, info)
                     Perf.time("Creazione di un widget", android.os.SystemClock.uptimeMillis() - t0, slowMs = 150, detail = info.provider.packageName)
                     (v as? LongPressHostView)?.onLongPress = { lp.value() }
+                    // non è la prima volta che si crea: gli elenchi potrebbero essere rimasti indietro
+                    if (!vm.widgetHost.created.add(ref.widgetId)) (v as? LongPressHostView)?.rereadLists()
                     v
                 } catch (e: Exception) {
                     TextView(c).apply { text = "Widget non disponibile" }
